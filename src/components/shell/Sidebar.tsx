@@ -12,6 +12,10 @@ import { ThemeToggle } from "./ThemeToggle";
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
+  const all = NAV.flatMap((g) => g.items.map((i) => i.href));
+  const activeHref = all
+    .filter((h) => pathname === h || (h !== "/" && pathname.startsWith(h + "/")))
+    .sort((a, b) => b.length - a.length)[0];
   return (
     <nav aria-label="Modules" className="flex flex-col gap-6">
       {NAV.map((group) => (
@@ -21,7 +25,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
           </div>
           <ul className="flex flex-col gap-0.5">
             {group.items.map((item) => {
-              const active = pathname === item.href;
+              const active = item.href === activeHref;
               return (
                 <li key={item.href}>
                   <Link

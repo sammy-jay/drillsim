@@ -1,21 +1,21 @@
 import type { Metadata } from "next";
-import { LearningCenter } from "@/components/learning/LearningCenter";
+import { LearnHome } from "@/components/learn/LearnHome";
 import { PageContainer, PageHeader } from "@/components/ui/Panel";
 
 export const metadata: Metadata = {
   title: "Learning Center",
-  description: "Guided drilling engineering lessons, worked field examples, knowledge checks and simulator practice.",
+  description: "Learning paths in oil & gas and drilling engineering: lessons, worked examples, quizzes, exams, flashcards and certificates.",
 };
 
 export default function Page() {
   return (
     <PageContainer wide>
       <PageHeader
-        eyebrow="Learn · DrillSim"
-        title="Learn the why behind the numbers."
-        description="Build your drilling engineering understanding one concept at a time. Study the model, connect it to field decisions, check your understanding, then practice in the simulator."
+        eyebrow="Learn"
+        title="Learning Center"
+        description="A complete curriculum from how the industry works to killing a well. Study short, illustrated lessons, check yourself with quizzes and calculations, prove it in course exams — then practise in DrillSim's simulators."
       />
-      <LearningCenter />
+      <LearnHome />
     </PageContainer>
   );
 }

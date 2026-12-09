@@ -1,5 +1,5 @@
 import type { Collection } from "mongodb";
-import { ALL_LESSON_IDS } from "@/lib/learning";
+import { ALL_LESSON_IDS } from "@/lib/learn/catalog";
 import { getLearningDatabase } from "@/lib/mongodb";
 
 type LearningProgress = {

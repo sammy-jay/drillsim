@@ -6,6 +6,7 @@ Interactive drilling-engineering simulations and design tools built with Next.js
 
 | Route | Module | Highlights |
 | --- | --- | --- |
+| `/learn` | Learning Center | 8 learning paths, 23 courses and 94 illustrated lessons — from the oil & gas value chain to killing a well — with worked examples, inline checks, lesson quizzes (incl. calculations), course exams, a 139-term glossary, spaced-repetition flashcards, XP levels, badges and printable path certificates. Progress is stored in the browser and optionally synced to MongoDB (`MONGODB_URI`) |
 | `/simulator` | Live Rig Simulator | Real-time drilling with WOB/RPM/flow/MW controls, Bourgoyne-Young ROP, bit wear, auto connections, lag-tracked gas, kicks, losses, shut-in and an automated Wait & Weight kill, d-exponent mud log, three scenarios |
 | `/well-control` | Well Control & Kill Sheet | KMW, ICP/FCP, MAASP, influx type, step-down schedule, single-bubble Boyle's-law kill simulation comparing Wait & Weight vs Driller's |
 | `/hydraulics` | Drilling Hydraulics | API RP 13D power-law losses, bit hydraulics (TFA, HSI, jet velocity, impact), ECD, flow sweep, nozzle optimization |
@@ -43,6 +44,7 @@ src/
     ui/                panels, fields, stats, tables
   lib/
     calc/              pure engineering calculations (hydraulics, well control, casing, …)
+    learn/             curriculum content (content/*.ts), catalog, glossary and progress model
     sim/               rig simulator engine and scenarios
 ```
 

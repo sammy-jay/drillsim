@@ -1,5 +1,8 @@
 import {
   Activity,
+  Award,
+  BookA,
+  SquareStack,
   BookOpen,
   Calculator,
   ChartSpline,
@@ -34,6 +37,9 @@ const MAP = {
   plot: ChartSpline,
   report: ClipboardList,
   book: BookOpen,
+  glossary: BookA,
+  cards: SquareStack,
+  award: Award,
 } as const;
 
 export function NavIcon({ name, ...props }: { name: NavItem["icon"] } & LucideProps) {

@@ -18,7 +18,10 @@ export type NavItem = {
     | "calculator"
     | "plot"
     | "report"
-    | "book";
+    | "book"
+    | "glossary"
+    | "cards"
+    | "award";
   tags: string[];
 };
 
@@ -33,9 +36,33 @@ export const NAV: NavGroup[] = [
         title: "Learning Center",
         short: "Learning Center",
         description:
-          "Build drilling engineering understanding through guided lessons, worked examples, knowledge checks and simulator practice.",
+          "Eight learning paths from industry foundations to well control: guided lessons, worked examples, quizzes, course exams and hands-on practice in the simulators.",
         icon: "book",
-        tags: ["Guided lessons", "Knowledge checks", "Practice"],
+        tags: ["8 paths", "Exams", "Certificates"],
+      },
+      {
+        href: "/learn/glossary",
+        title: "Glossary",
+        short: "Glossary",
+        description: "Searchable A–Z of drilling and oil & gas terms, each linked to the course that teaches it.",
+        icon: "glossary",
+        tags: ["A–Z", "Linked to lessons"],
+      },
+      {
+        href: "/learn/flashcards",
+        title: "Flashcards",
+        short: "Flashcards",
+        description: "Spaced-repetition flashcards that bring each term back just before you would forget it.",
+        icon: "cards",
+        tags: ["Spaced repetition", "Daily review"],
+      },
+      {
+        href: "/learn/certificates",
+        title: "Certificates",
+        short: "Certificates",
+        description: "Pass every course exam in a learning path to earn a printable certificate of completion.",
+        icon: "award",
+        tags: ["Printable", "Per path"],
       },
     ],
   },
