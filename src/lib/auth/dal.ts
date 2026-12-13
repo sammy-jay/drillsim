@@ -1,0 +1,49 @@
+import "server-only";
+import { cache } from "react";
+import { redirect } from "next/navigation";
+import { isDatabaseConfigured } from "@/lib/mongodb";
+import { readSession } from "./session";
+import { findUserById, toSessionUser, type UserDoc } from "./users";
+import type { SessionUser } from "./types";
+
+/*
+ * Data Access Layer: the single place that turns the session cookie into a user.
+ * Every Server Component, Server Action and Route Handler that needs the user goes
+ * through here, so authorisation never relies on the proxy alone.
+ */
+
+/** Full user document for the current request, or null. Deduplicated per request. */
+export const getCurrentUserDoc = cache(async (): Promise<UserDoc | null> => {
+  const session = await readSession();
+  if (!session || !isDatabaseConfigured()) return null;
+  const doc = await findUserById(session.sub);
+  if (!doc || doc.sessionVersion !== session.v) return null;
+  return doc;
+});
+
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+  const doc = await getCurrentUserDoc();
+  return doc ? toSessionUser(doc) : null;
+});
+
+/**
+ * Like getCurrentUser, but sends visitors without a valid session to sign in.
+ * Goes through the sign-out route so a stale cookie is cleared first; otherwise the
+ * proxy would see the (still well-signed) cookie and bounce /login back here.
+ */
+export async function requireUser(next = "/dashboard"): Promise<SessionUser> {
+  const user = await getCurrentUser();
+  if (!user) redirect(`/api/auth/signout?next=${encodeURIComponent(next)}`);
+  return user;
+}
+
+export async function requireUserDoc(next = "/dashboard"): Promise<UserDoc> {
+  const doc = await getCurrentUserDoc();
+  if (!doc) redirect(`/api/auth/signout?next=${encodeURIComponent(next)}`);
+  return doc;
+}
+
+/** Cookie-only check for public pages that just need "signed in or not". */
+export async function hasSession() {
+  return (await readSession()) !== null;
+}

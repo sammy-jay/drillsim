@@ -3,32 +3,9 @@
 import { useCallback } from "react";
 import { useLocalStore } from "../localStore";
 import { COURSES, EXAM_PASS, PATHS, QUIZ_PASS } from "./catalog";
+import { EMPTY_LEARN, LEARN_KEY, type LearnState } from "./state";
 
-export type LearnState = {
-  completed: string[];
-  passed: string[];
-  quiz: Record<string, number>;
-  exams: Record<string, { best: number; at: string }>;
-  days: string[];
-  last: string | null;
-  cards: Record<string, { box: number; due: string }>;
-  reviews: number;
-  name: string;
-};
-
-export const EMPTY_LEARN: LearnState = {
-  completed: [],
-  passed: [],
-  quiz: {},
-  exams: {},
-  days: [],
-  last: null,
-  cards: {},
-  reviews: 0,
-  name: "",
-};
-
-export const LEARN_KEY = "drillsim.learn.v2";
+export { EMPTY_LEARN, LEARN_KEY, type LearnState };
 
 export function todayKey(d = new Date()) {
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -96,18 +73,8 @@ export function useLearn() {
     [update],
   );
 
-  const mergeRemote = useCallback(
-    (completed: string[], passed: string[]) =>
-      setRaw((prev) => {
-        const base = { ...EMPTY_LEARN, ...prev };
-        return { ...base, completed: uniq([...base.completed, ...completed]), passed: uniq([...base.passed, ...passed]) };
-      }),
-    [setRaw],
-  );
 
-  const reset = useCallback(() => setRaw(EMPTY_LEARN), [setRaw]);
-
-  return { state, markComplete, recordQuiz, recordExam, setLast, setName, reviewCard, mergeRemote, reset };
+  return { state, markComplete, recordQuiz, recordExam, setLast, setName, reviewCard };
 }
 
 /* ------------------------------------------------------------------ */

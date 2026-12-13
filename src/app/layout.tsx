@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { MobileBar, Sidebar } from "@/components/shell/Sidebar";
-import { SplashScreen } from "@/components/shell/SplashScreen";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -20,7 +18,7 @@ export const metadata: Metadata = {
     default: "DrillSim · Drilling Engineering Simulator",
   },
   description:
-    "Interactive drilling engineering simulations: live rig simulator, well control kill sheets, hydraulics, trajectory, torque & drag, casing design, pore pressure, cementing and more.",
+    "Interactive drilling engineering simulations and a full learning center: live rig simulator, well control kill sheets, hydraulics, trajectory, torque & drag, casing design, pore pressure, cementing and more.",
 };
 
 export const viewport: Viewport = {
@@ -43,20 +41,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body className="min-h-dvh">
-        <SplashScreen />
-        <div className="flex min-h-dvh">
-          <Sidebar />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <MobileBar />
-            <main className="flex-1">{children}</main>
-            <footer className="border-t border-line px-5 py-5 print:hidden text-[12px] text-ink-3 sm:px-8">
-              DrillSim is an educational engineering tool. Results use simplified industry models
-              and representative data; verify against company standards before operational use.
-            </footer>
-          </div>
-        </div>
-      </body>
+      <body className="min-h-dvh">{children}</body>
     </html>
   );
 }

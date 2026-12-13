@@ -1,14 +1,40 @@
+import "server-only";
 import { MongoClient, type Db } from "mongodb";
 
 const globalWithMongo = globalThis as typeof globalThis & {
   mongoClientPromise?: Promise<MongoClient>;
+  mongoIndexesPromise?: Promise<void>;
 };
 
-export async function getLearningDatabase(): Promise<Db> {
+export function isDatabaseConfigured() {
+  return Boolean(process.env.MONGODB_URI);
+}
+
+async function ensureIndexes(db: Db) {
+  await Promise.all([
+    db.collection("users").createIndex({ email: 1 }, { unique: true }),
+    db.collection("users").createIndex({ stripeCustomerId: 1 }, { sparse: true }),
+    db.collection("users").createIndex({ paystackCustomerCode: 1 }, { sparse: true }),
+    db.collection("userData").createIndex({ userId: 1, key: 1 }, { unique: true }),
+    // Failed-login counters expire on their own.
+    db.collection("loginAttempts").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    // Processed webhook event ids, kept for 30 days to make webhooks idempotent.
+    db.collection("billingEvents").createIndex({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 30 }),
+  ]);
+}
+
+/** Shared MongoDB database handle. Throws if MONGODB_URI is missing. */
+export async function getDb(): Promise<Db> {
   const uri = process.env.MONGODB_URI;
   if (!uri) throw new Error("MONGODB_URI is not configured.");
 
   globalWithMongo.mongoClientPromise ??= new MongoClient(uri).connect();
   const client = await globalWithMongo.mongoClientPromise;
-  return client.db(process.env.MONGODB_DB || "drillsim");
+  const db = client.db(process.env.MONGODB_DB || "drillsim");
+  globalWithMongo.mongoIndexesPromise ??= ensureIndexes(db).catch((error) => {
+    globalWithMongo.mongoIndexesPromise = undefined;
+    throw error;
+  });
+  await globalWithMongo.mongoIndexesPromise;
+  return db;
 }

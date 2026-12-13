@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { NAV } from "@/lib/nav";
 import { useLocalStore } from "@/lib/localStore";
 import { NavIcon } from "./NavIcon";
@@ -12,12 +12,24 @@ import { ThemeToggle } from "./ThemeToggle";
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  const all = NAV.flatMap((g) => g.items.map((i) => i.href));
+  const all = ["/dashboard", ...NAV.flatMap((g) => g.items.map((i) => i.href))];
   const activeHref = all
     .filter((h) => pathname === h || (h !== "/" && pathname.startsWith(h + "/")))
     .sort((a, b) => b.length - a.length)[0];
   return (
     <nav aria-label="Modules" className="flex flex-col gap-6">
+      <Link
+        href="/dashboard"
+        onClick={onNavigate}
+        aria-current={activeHref === "/dashboard" ? "page" : undefined}
+        className={`group relative -mb-2 flex items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] transition ${
+          activeHref === "/dashboard" ? "bg-accent-soft font-medium text-ink" : "text-ink-2 hover:bg-panel-2 hover:text-ink"
+        }`}
+      >
+        {activeHref === "/dashboard" && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-accent" />}
+        <LayoutDashboard size={16} strokeWidth={1.8} className={activeHref === "/dashboard" ? "text-accent" : "text-ink-3 group-hover:text-ink-2"} />
+        Dashboard
+      </Link>
       {NAV.map((group) => (
         <div key={group.label}>
           <div className="mb-2 px-3 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-ink-3">
@@ -59,7 +71,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-export function Sidebar() {
+export function Sidebar({ account }: { account?: ReactNode }) {
   const [collapsed, setCollapsed] = useLocalStore("drillsim-sidebar-hidden-v1", false);
 
   function toggleSidebar() {
@@ -74,7 +86,7 @@ export function Sidebar() {
         className={`sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-line bg-panel/80 backdrop-blur transition-[width,opacity] duration-200 lg:flex ${collapsed ? "w-0 border-r-0 opacity-0" : "w-[248px] border-r opacity-100"}`}
       >
         <div className="flex items-center gap-2 px-4 pb-5 pt-5">
-          <Link href="/" className="min-w-0 flex-1" aria-label="DrillSim home">
+          <Link href="/dashboard" className="min-w-0 flex-1" aria-label="DrillSim dashboard">
             <Logo />
           </Link>
           <button
@@ -91,6 +103,7 @@ export function Sidebar() {
           <NavList />
         </div>
         <div className="border-t border-line p-3">
+          {account && <div className="mb-2.5 border-b border-line pb-2.5">{account}</div>}
           <ThemeToggle />
           <p className="mt-2.5 px-1 text-[11px] leading-snug text-ink-3">
             Oilfield units · ft, ppg, psi, gpm, bbl
@@ -112,7 +125,7 @@ export function Sidebar() {
   );
 }
 
-export function MobileBar() {
+export function MobileBar({ account }: { account?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
 
@@ -130,7 +143,7 @@ export function MobileBar() {
   return (
     <>
       <header className="sticky top-0 z-30 flex h-14 print:hidden items-center justify-between border-b border-line bg-panel/90 px-4 backdrop-blur lg:hidden">
-        <Link href="/" aria-label="DrillSim home">
+        <Link href="/dashboard" aria-label="DrillSim dashboard">
           <Logo />
         </Link>
         <div className="flex items-center gap-2">
@@ -169,6 +182,7 @@ export function MobileBar() {
             <div className="scroll-thin flex-1 overflow-y-auto px-2.5 pb-6">
               <NavList onNavigate={() => setOpen(false)} />
             </div>
+            {account && <div className="border-t border-line p-3">{account}</div>}
           </div>
         </div>
       )}

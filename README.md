@@ -6,7 +6,11 @@ Interactive drilling-engineering simulations and design tools built with Next.js
 
 | Route | Module | Highlights |
 | --- | --- | --- |
-| `/learn` | Learning Center | 8 learning paths, 23 courses and 94 illustrated lessons — from the oil & gas value chain to killing a well — with worked examples, inline checks, lesson quizzes (incl. calculations), course exams, a 139-term glossary, spaced-repetition flashcards, XP levels, badges and printable path certificates. Progress is stored in the browser and optionally synced to MongoDB (`MONGODB_URI`) |
+| `/` | Landing page | Public marketing page with features, learning paths, regional pricing and FAQ; `/pricing` has the full plan comparison |
+| `/login`, `/register` | Accounts | Email + password sign-up and log-in; every app route requires an account |
+| `/dashboard` | Dashboard | Module overview shown after signing in |
+| `/account`, `/billing` | Account & billing | Profile, password, sign out everywhere; Pro checkout and billing management |
+| `/learn` | Learning Center | 8 learning paths, 23 courses and 94 illustrated lessons — from the oil & gas value chain to killing a well — with worked examples, inline checks, lesson quizzes (incl. calculations), course exams, a 139-term glossary, spaced-repetition flashcards, XP levels, badges and printable path certificates. Progress is saved to the signed-in account |
 | `/simulator` | Live Rig Simulator | Real-time drilling with WOB/RPM/flow/MW controls, Bourgoyne-Young ROP, bit wear, auto connections, lag-tracked gas, kicks, losses, shut-in and an automated Wait & Weight kill, d-exponent mud log, three scenarios |
 | `/well-control` | Well Control & Kill Sheet | KMW, ICP/FCP, MAASP, influx type, step-down schedule, single-bubble Boyle's-law kill simulation comparing Wait & Weight vs Driller's |
 | `/hydraulics` | Drilling Hydraulics | API RP 13D power-law losses, bit hydraulics (TFA, HSI, jet velocity, impact), ECD, flow sweep, nozzle optimization |
@@ -27,7 +31,7 @@ Interactive drilling-engineering simulations and design tools built with Next.js
 ```bash
 npm install
 npm run dev      # http://localhost:3000
-npm run build    # production build (all routes prerender statically)
+npm run build    # production build
 npm run lint
 ```
 
@@ -35,7 +39,13 @@ npm run lint
 
 ```
 src/
-  app/                 routes (one folder per module) + root layout
+  app/
+    (marketing)/       landing page and pricing
+    (auth)/            login and register
+    (app)/             signed-in app: dashboard, modules, learning, account, billing
+    actions/           server actions (auth, account, billing)
+    api/               user-data sync, checkout returns, Stripe and Paystack webhooks
+  proxy.ts             optimistic route protection
   components/
     charts/            XYChart (crosshair, table view, depth mode), Gauge, Heatmap, Trajectory3D
     modules/           one client component per engineering module
@@ -43,6 +53,8 @@ src/
     shell/             sidebar, mobile nav, theme toggle
     ui/                panels, fields, stats, tables
   lib/
+    auth/              sessions, password hashing, data access layer
+    billing/           plans, Stripe, Paystack, paywall
     calc/              pure engineering calculations (hydraulics, well control, casing, …)
     learn/             curriculum content (content/*.ts), catalog, glossary and progress model
     sim/               rig simulator engine and scenarios
@@ -50,11 +62,50 @@ src/
 
 The calculation libraries in `src/lib/calc` are framework-free TypeScript and can be reused or tested on their own.
 
-## Learning progress storage
+## Accounts, progress and payments
 
-Learning progress is saved in the browser by default. To enable MongoDB sync, copy `.env.example` to `.env.local`, replace the placeholder URI with your MongoDB connection string, then restart the dev server. The URI is only read by the server. `MONGODB_DB` defaults to `drillsim`.
+Copy `.env.example` to `.env.local` and fill it in. Every variable is described there.
 
-Progress is associated with a random ID stored in the browser, not a user account. Different browsers and devices will have separate progress until authentication is added.
+**Accounts.** Accounts need `MONGODB_URI` and `SESSION_SECRET` (32+ characters).
+- Passwords are hashed with scrypt.
+- The session is a signed, HTTP-only cookie lasting 30 days.
+- `src/proxy.ts` sends signed-out visitors to `/login`. Every page, action and route that needs the user re-checks the session through the data access layer (`src/lib/auth/dal.ts`).
+- Changing the password, or choosing "sign out of all devices", ends every other session.
+
+**Saved progress.** The app still works from browser storage, so it is instant and works offline. `UserDataSync` copies that data to and from the account (`/api/user-data`). It covers:
+- lesson progress, quiz and exam scores, and flashcards (merged across devices, so nothing is lost)
+- saved drilling reports and Well Plotter data (the latest change wins)
+
+If someone else signs in on the same browser, the previous account's local data is cleared first.
+
+**Payments.** The provider depends on the visitor's country:
+- **Nigeria** pays in naira through **Paystack**.
+- **Everyone else** pays in US dollars through **Stripe**.
+
+The country comes from the host's geo header (`x-vercel-ip-country`, `cf-ipcountry` or `cloudfront-viewer-country`). If there is none, the country on the user's profile is used. Locally, set `DEV_COUNTRY=NG` to test Paystack.
+
+Display prices live in `src/lib/billing/plans.ts` and must match the provider dashboards.
+
+To set up Stripe:
+1. Create a "Pro" product with a monthly and a yearly recurring price in USD.
+2. Set `STRIPE_PRICE_PRO_MONTHLY` and `STRIPE_PRICE_PRO_YEARLY`.
+3. Enable the Customer Portal.
+4. Add a webhook to `/api/webhooks/stripe` for these events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed`.
+5. For local testing, run `stripe listen --forward-to localhost:3000/api/webhooks/stripe`.
+
+To set up Paystack:
+1. Create monthly and annual NGN plans.
+2. Set `PAYSTACK_PLAN_PRO_MONTHLY` and `PAYSTACK_PLAN_PRO_YEARLY`.
+3. Set the webhook URL to `/api/webhooks/paystack`.
+
+Both checkouts also confirm the payment on return, so Pro turns on straight away even if the webhook arrives late.
+
+**Paywall.** The paywall is off by default, so everything is free. Set `PAYWALL_ENABLED=true` and rebuild to require Pro for:
+- Intermediate and Advanced lessons
+- course exams
+- certificates
+
+The gate is server-side page gating. Course content is still bundled for the client, so move lesson bodies behind a server fetch before relying on it to protect paid content.
 
 ## Disclaimer
 

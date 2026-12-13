@@ -11,33 +11,68 @@ import { useCallback, useSyncExternalStore } from "react";
 
 const cache = new Map<string, { value: unknown }>();
 const listeners = new Map<string, Set<() => void>>();
+/** Notified of every local write made through this module, with the key and its origin. */
+const writeListeners = new Set<(key: string, origin: WriteOrigin) => void>();
 
-function emit(key: string) {
+/** "user" = changed by the app; "sync" = written by account sync (must not be pushed back). */
+export type WriteOrigin = "user" | "sync";
+
+function emit(key: string, origin: WriteOrigin = "user") {
   listeners.get(key)?.forEach((l) => l());
+  writeListeners.forEach((l) => l(key, origin));
 }
 
 function read<T>(key: string, fallback: T): T {
+  // `undefined` in the cache means "nothing stored", so each caller gets its own fallback.
   const hit = cache.get(key);
-  if (hit) return hit.value as T;
-  let value: T = fallback;
+  if (hit) return hit.value === undefined ? fallback : (hit.value as T);
+  let value: unknown = undefined;
   try {
     const raw = window.localStorage.getItem(key);
-    if (raw) value = JSON.parse(raw) as T;
+    if (raw) value = JSON.parse(raw);
   } catch {
     /* storage unavailable or corrupt: fall back */
   }
   cache.set(key, { value });
-  return value;
+  return value === undefined ? fallback : (value as T);
 }
 
-function write<T>(key: string, value: T) {
+function write<T>(key: string, value: T, origin: WriteOrigin = "user") {
   cache.set(key, { value });
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
     /* quota / private mode: keep in memory for this visit */
   }
-  emit(key);
+  emit(key, origin);
+}
+
+/* Imperative access for code outside React (account sync). */
+
+/** Current stored value, or undefined if nothing is stored. */
+export function readStore(key: string): unknown {
+  return read<unknown>(key, undefined);
+}
+
+export function writeStore(key: string, value: unknown, origin: WriteOrigin = "sync") {
+  write(key, value, origin);
+}
+
+export function removeStore(key: string) {
+  cache.delete(key);
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+  listeners.get(key)?.forEach((l) => l());
+}
+
+export function onStoreWrite(listener: (key: string, origin: WriteOrigin) => void) {
+  writeListeners.add(listener);
+  return () => {
+    writeListeners.delete(listener);
+  };
 }
 
 export function useLocalStore<T>(key: string, fallback: T) {
