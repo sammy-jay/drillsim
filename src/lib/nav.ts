@@ -21,7 +21,8 @@ export type NavItem = {
     | "book"
     | "glossary"
     | "cards"
-    | "award";
+    | "award"
+    | "field";
   tags: string[];
 };
 
@@ -69,6 +70,15 @@ export const NAV: NavGroup[] = [
   {
     label: "Simulate",
     items: [
+      {
+        href: "/field",
+        title: "Field Life: Seismic to Production",
+        short: "Field Life 3D",
+        description:
+          "An immersive 3D oilfield campaign. Shoot seismic, map the trap, rig up onshore or offshore, drill through overpressure, log, complete and produce through an EPF or FPSO.",
+        icon: "field",
+        tags: ["Live 3D", "Onshore & offshore", "EPF / FPSO"],
+      },
       {
         href: "/simulator",
         title: "Live Rig Simulator",

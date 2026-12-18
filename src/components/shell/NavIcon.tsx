@@ -11,6 +11,7 @@ import {
   FlaskConical,
   Layers,
   Link2,
+  Mountain,
   RotateCw,
   Route,
   ShieldAlert,
@@ -40,6 +41,7 @@ const MAP = {
   glossary: BookA,
   cards: SquareStack,
   award: Award,
+  field: Mountain,
 } as const;
 
 export function NavIcon({ name, ...props }: { name: NavItem["icon"] } & LucideProps) {
