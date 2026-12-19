@@ -7,6 +7,7 @@ import { ENVS, RESERVOIR, SECTIONS, TD, progressOf, testRate, type Env, type Fie
 import { BOTTOM_FT, DS, HALF, PIT, WellVisual, buildEarth, oceanGeometry, seabedY, yAt, type Earth } from "./earth";
 import { Wavefronts, makeJackup, makeLandRig, makeSeismic, makeSemisub, type Rig, type Seismic } from "./rigs";
 import { makeEPF, makeOffshoreFacility, type Facility } from "./facilities";
+import { makeTraffic, type Traffic } from "./traffic";
 import { clamp01, disposeTree, smooth } from "./kit";
 
 export type CameraId = ViewId | "bit";
@@ -16,6 +17,9 @@ export type WorldOptions = {
   xray: boolean | null;
   night: boolean;
   labels: boolean;
+  weather: "clear" | "rain" | "storm";
+  /** Slow automatic orbit. */
+  cinematic: boolean;
 };
 
 type Tween = { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; t: number; dur: number };
@@ -59,6 +63,23 @@ function waterNormals() {
   return t;
 }
 
+function rainField() {
+  const n = 4000;
+  const pos = new Float32Array(n * 6);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.LineBasicMaterial({ color: "#c9d6e2", transparent: true, opacity: 0, depthWrite: false, fog: true });
+  const lines = new THREE.LineSegments(g, m);
+  lines.frustumCulled = false;
+  const drops = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    drops[i * 3] = (Math.random() - 0.5) * 2;
+    drops[i * 3 + 1] = Math.random();
+    drops[i * 3 + 2] = (Math.random() - 0.5) * 2;
+  }
+  return { lines, drops, n };
+}
+
 function stars() {
   const n = 1800;
   const pos = new Float32Array(n * 3);
@@ -100,6 +121,7 @@ export class World {
   private seismic: Seismic;
   private waves = new Wavefronts();
   private facility: Facility;
+  private traffic: Traffic;
   private resizeObs: ResizeObserver;
 
   private night = 0;
@@ -111,7 +133,14 @@ export class World {
   private floorY = 10;
   private t = 0;
   private frameMs = 16;
-  opts: WorldOptions = { xray: null, night: false, labels: true };
+  private wk = 0;
+  private exposure = 0.6;
+  private rain = rainField();
+  private flash = 0;
+  private flashTimer = 8;
+  private lightningN = 0;
+  private shakeK = 0;
+  opts: WorldOptions = { xray: null, night: false, labels: true, weather: "clear", cinematic: false };
 
   constructor(container: HTMLElement, env: Env) {
     this.env = env;
@@ -187,6 +216,8 @@ export class World {
     this.scene.add(this.seismic.group, this.waves.group);
     this.facility = env === "onshore" ? makeEPF() : makeOffshoreFacility(env);
     this.scene.add(this.facility.group);
+    this.traffic = makeTraffic(env !== "onshore");
+    this.scene.add(this.traffic.group);
 
     if (env !== "onshore") {
       this.water = new Water(oceanGeometry(), {
@@ -213,6 +244,8 @@ export class World {
       this.scene.add(this.seaPatch);
     }
 
+    this.scene.add(this.rain.lines);
+
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(container);
     this.applySky(0);
@@ -220,6 +253,35 @@ export class World {
 
   get stats() {
     return { ms: this.frameMs };
+  }
+
+  /** Lightning strikes so far (the audio plays thunder for each new one). */
+  get lightning() {
+    return this.lightningN;
+  }
+
+  /** Kick the camera, e.g. for perforating guns. */
+  shake(k: number) {
+    this.shakeK = Math.max(this.shakeK, k);
+  }
+
+  /** Where the camera is relative to the sound sources. */
+  listen() {
+    const cam = this.camera.position;
+    const near = (v: THREE.Vector3, r: number) => clamp01(1 - (cam.distanceTo(v) - 40) / r);
+    return {
+      rig: near(this.rig.focus(), 700),
+      fac: near(this.facility.focus, this.env === "onshore" ? 600 : 1100),
+      under: this.env !== "onshore" && cam.y < 0,
+      deep: this.xk > 0.5 && (this.mode === "section" || this.mode === "bit"),
+      heli: this.traffic.heliPos ? near(this.traffic.heliPos, 650) : 0,
+    };
+  }
+
+  /** PNG of the current frame. */
+  snapshot() {
+    this.renderer.render(this.scene, this.camera);
+    return this.renderer.domElement.toDataURL("image/png");
   }
 
   resize() {
@@ -244,7 +306,7 @@ export class World {
     this.sun.intensity = THREE.MathUtils.lerp(2.4, 0.16, night);
     this.sun.color.set(night > 0.6 ? "#9fb4ff" : "#fff1dc");
     this.hemi.intensity = THREE.MathUtils.lerp(0.7, 0.1, night);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.6, 0.95, night);
+    this.exposure = THREE.MathUtils.lerp(0.6, 0.95, night);
     (this.starField.material as THREE.PointsMaterial).opacity = smooth((night - 0.5) * 2);
     if (this.water) {
       this.water.material.uniforms.sunDirection.value.copy(sunDir).normalize();
@@ -370,6 +432,57 @@ export class World {
     }
     this.sky.material.uniforms.time.value = t;
 
+    // Weather: overcast sky, rain streaks, lightning.
+    const wTarget = this.opts.weather === "storm" ? 1 : this.opts.weather === "rain" ? 0.6 : 0;
+    this.wk += (wTarget - this.wk) * Math.min(1, dt * 0.8);
+    const wk = this.wk;
+    const su = this.sky.material.uniforms;
+    su.cloudCoverage.value = 0.32 + 0.55 * wk;
+    su.turbidity.value = 3.2 + 2.5 * wk;
+    this.renderer.toneMappingExposure = this.exposure * (1 - 0.3 * wk) * (1 + this.flash * 0.6);
+    if (this.opts.weather === "storm") {
+      this.flashTimer -= dt;
+      if (this.flashTimer <= 0) {
+        this.flashTimer = 5 + Math.random() * 11;
+        this.flash = 1;
+        this.lightningN++;
+      }
+    }
+    this.flash = Math.max(0, this.flash - dt * 5);
+    const flick = this.flash > 0 ? this.flash * (0.6 + 0.4 * Math.sin(t * 90)) : 0;
+    this.sun.intensity = THREE.MathUtils.lerp(2.4, 0.16, this.night) * (1 - 0.62 * wk);
+    this.hemi.intensity = THREE.MathUtils.lerp(0.7, 0.1, this.night) * (1 - 0.25 * wk) + flick * 2.5;
+    if (this.water) this.water.material.uniforms.distortionScale.value = 2.8 + 4 * wk;
+    const rm = this.rain.lines.material as THREE.LineBasicMaterial;
+    rm.opacity = Math.min(0.55, wk * 0.6) * (this.camera.position.y > 0 ? 1 : 0);
+    this.rain.lines.visible = rm.opacity > 0.01;
+    if (this.rain.lines.visible) {
+      const R = 260;
+      const H = 220;
+      const c = this.controls.target;
+      const pos = this.rain.lines.geometry.attributes.position as THREE.BufferAttribute;
+      const arr = pos.array as Float32Array;
+      const drops = this.rain.drops;
+      const fall = dt * (1.6 + wk);
+      const wind = 0.6 * wk;
+      for (let i = 0; i < this.rain.n; i++) {
+        let y = drops[i * 3 + 1] - fall;
+        if (y < 0) y += 1;
+        drops[i * 3 + 1] = y;
+        const x = c.x + drops[i * 3] * R;
+        const z = c.z + drops[i * 3 + 2] * R;
+        const yy = Math.max(0, c.y) + y * H;
+        const o = i * 6;
+        arr[o] = x;
+        arr[o + 1] = yy;
+        arr[o + 2] = z;
+        arr[o + 3] = x - wind * 3;
+        arr[o + 4] = yy + 5;
+        arr[o + 5] = z;
+      }
+      pos.needsUpdate = true;
+    }
+
     // X-ray (cutaway open) — automatic in subsurface views.
     const auto = this.mode === "section" || this.mode === "bit" || this.mode === "survey" || this.mode === "subsea" || this.mode === "overview";
     const want = (this.opts.xray ?? auto) ? 1 : 0;
@@ -491,6 +604,18 @@ export class World {
       ended: s.prod.ended,
     });
 
+    // Helicopter and supply boat while the rig or FPSO is manned.
+    const rigManned = done("tow") && !done("rigdown");
+    const onStream = s.stage === "produce" && done("commission");
+    this.traffic.update({
+      t,
+      dt,
+      night: this.night,
+      focus: onStream ? this.facility.focus : this.rig.focus(),
+      heli: env !== "onshore" && (rigManned || onStream) && this.opts.weather !== "storm",
+      psv: env !== "onshore" && rigManned,
+    });
+
     // Water and fog: switch to underwater look below the surface.
     if (this.water) this.water.material.uniforms.time.value += dt * 0.55;
     const under = env !== "onshore" && this.camera.position.y < 0;
@@ -500,9 +625,9 @@ export class World {
       fog.near = 20;
       fog.far = env === "deep" ? 900 : 700;
     } else {
-      fog.color.set(this.night > 0.5 ? "#0b0f18" : "#b4c2cc");
-      fog.near = 4000;
-      fog.far = 18000;
+      fog.color.set(this.night > 0.5 ? "#0b0f18" : this.wk > 0.3 ? "#8d969e" : "#b4c2cc");
+      fog.near = THREE.MathUtils.lerp(4000, 600, this.wk);
+      fog.far = THREE.MathUtils.lerp(18000, 5200, this.wk);
     }
     this.scene.background = under ? fog.color : null;
     this.sky.visible = !under;
@@ -527,16 +652,26 @@ export class World {
         this.follow.add(step);
       }
     }
-    this.controls.autoRotate = !s.started && !this.tween;
-    this.controls.autoRotateSpeed = 0.35;
+    this.controls.autoRotate = (!s.started || this.opts.cinematic) && !this.tween;
+    this.controls.autoRotateSpeed = s.started ? 0.25 : 0.35;
     this.controls.update();
     // Keep the camera out of the floor of the pit.
     const floor = yAt(env, BOTTOM_FT) + 5;
     if (this.camera.position.y < floor) this.camera.position.y = floor;
 
+    // Camera shake (applied for this frame only).
+    this.shakeK = Math.max(0, this.shakeK - dt * 1.8);
+    const shake = new THREE.Vector3();
+    if (this.shakeK > 0.001) {
+      const a = this.shakeK * this.shakeK * 2.2;
+      shake.set((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, (Math.random() - 0.5) * a);
+      this.camera.position.add(shake);
+    }
     this.renderer.render(this.scene, this.camera);
-    this.labelRenderer.domElement.style.display = this.opts.labels ? "" : "none";
-    if (this.opts.labels) this.labelRenderer.render(this.scene, this.camera);
+    this.camera.position.sub(shake);
+    const showLabels = this.opts.labels && s.started;
+    this.labelRenderer.domElement.style.display = showLabels ? "" : "none";
+    if (showLabels) this.labelRenderer.render(this.scene, this.camera);
     this.frameMs = this.frameMs * 0.95 + (performance.now() - t0) * 0.05;
   }
 

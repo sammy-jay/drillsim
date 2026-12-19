@@ -10,10 +10,13 @@ import {
   fgAt,
   formationAt,
   horizonDepth,
+  liftOf,
   ppAt,
   progressOf,
+  vogel,
   weakPoint,
   type FieldState,
+  type KillSheet,
 } from "@/lib/field/model";
 import { cn } from "@/components/ui/Panel";
 
@@ -49,19 +52,24 @@ export function Readout({
   unit,
   tone = "default",
   bar,
+  small,
+  hint,
 }: {
   label: string;
   value: string;
   unit?: string;
   tone?: "default" | "good" | "warn" | "alarm";
   bar?: number;
+  small?: boolean;
+  /** Explanation shown on hover. */
+  hint?: string;
 }) {
   const color = tone === "alarm" ? "text-[#ff6b6b]" : tone === "warn" ? "text-[#ffc14d]" : tone === "good" ? "text-[#5fe08a]" : "text-white";
   const barColor = tone === "alarm" ? "bg-[#ff6b6b]" : tone === "warn" ? "bg-[#ffc14d]" : tone === "good" ? "bg-[#5fe08a]" : "bg-[#ff7a33]";
   return (
-    <div className="min-w-0 rounded-lg bg-white/[0.04] px-2.5 py-1.5">
-      <div className="truncate text-[10px] font-medium tracking-wide text-white/50 uppercase">{label}</div>
-      <div className={cn("font-mono text-[15px] leading-tight font-semibold tabular-nums", color)}>
+    <div title={hint} className={cn("min-w-0 rounded-lg bg-white/[0.04]", small ? "px-2 py-1" : "px-2.5 py-1.5", hint && "cursor-help")}>
+      <div className={cn("truncate font-medium tracking-wide text-white/50 uppercase", small ? "text-[9px]" : "text-[10px]")}>{label}</div>
+      <div className={cn("truncate font-mono leading-tight font-semibold tabular-nums", small ? "text-[12.5px]" : "text-[15px]", color)}>
         {value}
         {unit && <span className="ml-1 text-[10px] font-normal text-white/45">{unit}</span>}
       </div>
@@ -164,6 +172,16 @@ function seismicField(w: number, h: number) {
   return seismicCache;
 }
 
+let offCanvas: HTMLCanvasElement | null = null;
+function offscreen(w: number, h: number) {
+  offCanvas ??= document.createElement("canvas");
+  if (offCanvas.width !== w || offCanvas.height !== h) {
+    offCanvas.width = w;
+    offCanvas.height = h;
+  }
+  return offCanvas;
+}
+
 export function SeismicPanel({ s, version }: { s: FieldState; version: number }) {
   const ref = useCanvas((ctx, w, h) => {
     const acq = progressOf(s, "acquire");
@@ -201,7 +219,10 @@ export function SeismicPanel({ s, version }: { s: FieldState; version: number })
         }
         img.data[o + 3] = 255;
       }
-    ctx.putImageData(img, 0, 0);
+    // putImageData ignores the device-pixel scale, so paint offscreen and draw it scaled.
+    const off = offscreen(W, H);
+    off.getContext("2d")!.putImageData(img, 0, 0);
+    ctx.drawImage(off, 0, 0, w, h);
     // Acquisition sweep line.
     if (acq > 0 && acq < 1) {
       ctx.fillStyle = "rgba(125,249,255,0.9)";
@@ -535,4 +556,320 @@ export function ProdChart({ s, version }: { s: FieldState; version: number }) {
     });
   }, version);
   return <canvas ref={ref} className="block h-[150px] w-full" />;
+}
+
+/* ------------------------------------------------------------------ */
+/* Mud log: ROP, corrected d-exponent and total gas vs depth           */
+/* ------------------------------------------------------------------ */
+
+export function MudLog({ s, version }: { s: FieldState; version: number }) {
+  const ref = useCanvas((ctx, w, h) => {
+    const d = s.drill;
+    const tr = d.trace;
+    const T = 16;
+    const span = 2400;
+    const bottom = Math.max(span, d.depth + 60);
+    const top = bottom - span;
+    const Y = (ft: number) => T + ((ft - top) / span) * (h - T - 4);
+    const L = 30;
+    const strip = 7;
+    const tw = (w - L - strip - 2) / 3;
+    const tx = [L + strip + 2, L + strip + 2 + tw, L + strip + 2 + tw * 2];
+    ctx.font = FONT;
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ["ROP 0–250", "Dxc 0.4–2.0", "GAS 1–1000u"].forEach((t, i) => ctx.fillText(t, tx[i] + 3, 10));
+    for (let ft = Math.ceil(top / 500) * 500; ft <= bottom; ft += 500) {
+      ctx.fillStyle = "rgba(255,255,255,0.4)";
+      ctx.fillText(`${(ft / 1000).toFixed(1)}k`, 1, Y(ft) + 3);
+      ctx.strokeStyle = "rgba(255,255,255,0.06)";
+      ctx.beginPath();
+      ctx.moveTo(L, Y(ft));
+      ctx.lineTo(w, Y(ft));
+      ctx.stroke();
+    }
+    for (const x of tx) {
+      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.strokeRect(x, T, tw, h - T - 4);
+    }
+    // Lithology strip.
+    for (let ft = Math.max(0, top); ft < Math.min(bottom, d.depth); ft += 20) {
+      ctx.fillStyle = formationAt(ft).color;
+      ctx.fillRect(L, Y(ft), strip, Y(ft + 20) - Y(ft) + 0.5);
+    }
+    const vis = tr.filter((x) => x.d >= top - 40);
+    const curve = (fx: (x: (typeof tr)[number]) => number, color: string) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      vis.forEach((x, i) => (i ? ctx.lineTo(fx(x), Y(x.d)) : ctx.moveTo(fx(x), Y(x.d))));
+      ctx.stroke();
+    };
+    const c01 = (v: number) => Math.max(0, Math.min(1, v));
+    curve((x) => tx[0] + c01(x.rop / 250) * tw, "#ff9a3d");
+    curve((x) => tx[1] + c01((x.dxc - 0.4) / 1.6) * tw, "#5fd4ff");
+    curve((x) => tx[2] + c01(Math.log10(Math.max(1, x.gas)) / 3) * tw, "#ff6b6b");
+    // Normal compaction trend for the d-exponent, fitted to the shallow shales.
+    const sh = tr.filter((x) => x.d > 1500 && x.d < 7000 && formationAt(x.d).lith === "shale");
+    if (sh.length > 8) {
+      const n = sh.length;
+      const mx = sh.reduce((a, x) => a + x.d, 0) / n;
+      const my = sh.reduce((a, x) => a + x.dxc, 0) / n;
+      const k = sh.reduce((a, x) => a + (x.d - mx) * (x.dxc - my), 0) / Math.max(1, sh.reduce((a, x) => a + (x.d - mx) ** 2, 0));
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = "rgba(95,212,255,0.55)";
+      ctx.beginPath();
+      ctx.moveTo(tx[1] + c01((my + k * (top - mx) - 0.4) / 1.6) * tw, Y(top));
+      ctx.lineTo(tx[1] + c01((my + k * (bottom - mx) - 0.4) / 1.6) * tw, Y(bottom));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // Bit.
+    ctx.strokeStyle = "rgba(255,255,255,0.7)";
+    ctx.beginPath();
+    ctx.moveTo(L, Y(d.depth));
+    ctx.lineTo(w, Y(d.depth));
+    ctx.stroke();
+    if (!tr.length) {
+      ctx.fillStyle = "rgba(255,255,255,0.45)";
+      ctx.font = "11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("The mud log records as you drill", w / 2 + 16, h / 2);
+      ctx.textAlign = "left";
+    }
+  }, version);
+  return <canvas ref={ref} className="block h-[200px] w-full" />;
+}
+
+/* ------------------------------------------------------------------ */
+/* Kill sheet                                                          */
+/* ------------------------------------------------------------------ */
+
+export function KillSheetView({ k, progress, version }: { k: KillSheet; progress: number | null; version: number }) {
+  const ref = useCanvas((ctx, w, h) => {
+    const L = 38;
+    const B = 14;
+    const T = 6;
+    const total = k.strokes * 2.2;
+    const maxP = Math.max(k.icp, k.fcp) * 1.15;
+    const X = (stk: number) => L + (stk / total) * (w - L - 6);
+    const Y = (p: number) => h - B - (p / maxP) * (h - B - T);
+    ctx.font = FONT;
+    ctx.fillStyle = "rgba(255,255,255,0.4)";
+    for (let i = 0; i <= 3; i++) {
+      const p = (maxP * i) / 3;
+      ctx.fillText(String(Math.round(p / 10) * 10), 2, Y(p) + 3);
+      ctx.strokeStyle = "rgba(255,255,255,0.06)";
+      ctx.beginPath();
+      ctx.moveTo(L, Y(p));
+      ctx.lineTo(w, Y(p));
+      ctx.stroke();
+    }
+    ctx.fillText("0", X(0) - 2, h - 2);
+    ctx.fillText(`${k.strokes} stk (bit)`, X(k.strokes) - 24, h - 2);
+    ctx.strokeStyle = "#ff9a3d";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(X(0), Y(k.icp));
+    ctx.lineTo(X(k.strokes), Y(k.fcp));
+    ctx.lineTo(X(total), Y(k.fcp));
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.65)";
+    ctx.fillText(`ICP ${Math.round(k.icp)}`, X(0) + 4, Y(k.icp) - 4);
+    ctx.fillText(`FCP ${Math.round(k.fcp)}`, X(k.strokes) + 4, Y(k.fcp) - 4);
+    if (progress !== null) {
+      const stk = progress * total;
+      const dpp = stk < k.strokes ? k.icp + ((k.fcp - k.icp) * stk) / k.strokes : k.fcp;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(X(stk), Y(dpp), 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, version);
+  const row = (label: string, value: string, unit?: string, tone?: string) => (
+    <div className="flex items-baseline justify-between gap-2 border-t border-white/8 py-0.5 text-[11.5px]">
+      <span className="text-white/60">{label}</span>
+      <span className={cn("font-mono font-semibold tabular-nums", tone ?? "text-white")}>
+        {value}
+        {unit && <span className="ml-1 text-[10px] font-normal text-white/45">{unit}</span>}
+      </span>
+    </div>
+  );
+  return (
+    <div>
+      <div className="grid grid-cols-2 gap-x-3">
+        <div>
+          {row("SIDPP", Math.round(k.sidpp).toString(), "psi")}
+          {row("SICP", Math.round(k.sicp).toString(), "psi")}
+          {row("Pit gain", k.pitGain.toFixed(1), "bbl")}
+          {row("TVD", Math.round(k.tvd).toLocaleString("en-US"), "ft")}
+          {row("MAASP", Math.round(k.maasp).toString(), "psi", k.sicp > k.maasp ? "text-[#ff6b6b]" : undefined)}
+        </div>
+        <div>
+          {row("Kill mud", k.kmw.toFixed(1), "ppg", "text-[#ff9a3d]")}
+          {row("SCR", Math.round(k.scr).toString(), "psi")}
+          {row("ICP", Math.round(k.icp).toString(), "psi")}
+          {row("FCP", Math.round(k.fcp).toString(), "psi")}
+          {row("Influx", k.influxType, `${k.influxGrad.toFixed(2)} psi/ft`, k.influxType === "gas" ? "text-[#ffc14d]" : undefined)}
+        </div>
+      </div>
+      <div className="mt-2 text-[10.5px] text-white/50">Drill-pipe pressure schedule (Wait &amp; Weight)</div>
+      <canvas ref={ref} className="mt-1 block h-[90px] w-full" />
+      <div className="mt-1 font-mono text-[10px] leading-snug text-white/45">
+        KMW = {k.omw.toFixed(1)} + {Math.round(k.sidpp)} ÷ (0.052 × {Math.round(k.tvd)}) · FCP = SCR × KMW ÷ OMW
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Nodal analysis: inflow (IPR) vs outflow (VLP)                       */
+/* ------------------------------------------------------------------ */
+
+export function NodalChart({ s, version }: { s: FieldState; version: number }) {
+  const ref = useCanvas((ctx, w, h) => {
+    const p = s.prod;
+    const lift = liftOf(s);
+    const pr = p.pr;
+    const qmax = lift.qmax;
+    const L = 34;
+    const B = 14;
+    const T = 8;
+    const R = 8;
+    const maxP = reservoirP0(s) * 1.05;
+    const X = (q: number) => L + (q / qmax) * (w - L - R);
+    const Y = (pw: number) => h - B - (pw / maxP) * (h - B - T);
+    ctx.font = FONT;
+    ctx.fillStyle = "rgba(255,255,255,0.4)";
+    for (let i = 0; i <= 3; i++) {
+      const pw = (maxP * i) / 3;
+      ctx.fillText(`${(pw / 1000).toFixed(1)}k`, 2, Y(pw) + 3);
+      ctx.strokeStyle = "rgba(255,255,255,0.06)";
+      ctx.beginPath();
+      ctx.moveTo(L, Y(pw));
+      ctx.lineTo(w - R, Y(pw));
+      ctx.stroke();
+    }
+    ctx.fillText("liquid rate →", w - 72, h - 2);
+    // IPR.
+    ctx.strokeStyle = "#5fe08a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const pw = pr * (1 - i / 40);
+      ctx.lineTo(X(vogel(qmax, pw, pr)), Y(pw));
+    }
+    ctx.stroke();
+    // Lift floor.
+    ctx.strokeStyle = "rgba(255,255,255,0.3)";
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(L, Y(lift.floor));
+    ctx.lineTo(w - R, Y(lift.floor));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    ctx.fillText(p.esp ? "ESP intake" : "natural-flow limit", L + 4, Y(lift.floor) - 3);
+    // VLP through the operating point.
+    const liquid = p.oil + p.water;
+    if (p.online && liquid > 1 && !p.dead) {
+      ctx.strokeStyle = "#ff9a3d";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let i = 0; i <= 40; i++) {
+        const q = (qmax * i) / 40;
+        const pw = lift.floor + (p.pwf - lift.floor) * Math.pow(q / liquid, 1.6);
+        if (pw > maxP) break;
+        ctx.lineTo(X(q), Y(pw));
+      }
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(X(liquid), Y(p.pwf), 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const leg: [string, string][] = [
+      ["IPR", "#5fe08a"],
+      ["VLP+choke", "#ff9a3d"],
+    ];
+    leg.forEach(([t, c], i) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(L + 6 + i * 44, h - 7, 8, 3);
+      ctx.fillStyle = "rgba(255,255,255,0.65)";
+      ctx.fillText(t, L + 17 + i * 44, h - 2);
+    });
+  }, version);
+  return <canvas ref={ref} className="block h-[140px] w-full" />;
+}
+
+function reservoirP0(s: FieldState) {
+  const h = s.prod.history;
+  return h.length ? Math.max(h[0].p, s.prod.pr) : s.prod.pr;
+}
+
+/* ------------------------------------------------------------------ */
+/* Process flow diagram                                                */
+/* ------------------------------------------------------------------ */
+
+function Pipe({ d, rate, color, max }: { d: string; rate: number; color: string; max: number }) {
+  const on = rate > 0.001;
+  const dur = on ? Math.max(0.35, 2.6 - (rate / max) * 2.2) : 0;
+  return (
+    <g>
+      <path d={d} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth={5} strokeLinecap="round" />
+      {on && (
+        <path d={d} fill="none" stroke={color} strokeWidth={2.5} strokeDasharray="6 8" strokeLinecap="round">
+          <animate attributeName="stroke-dashoffset" from="28" to="0" dur={`${dur.toFixed(2)}s`} repeatCount="indefinite" />
+        </path>
+      )}
+    </g>
+  );
+}
+
+function Unit({ x, y, w, h, label, sub, active, rx = 5 }: { x: number; y: number; w: number; h: number; label: string; sub?: string; active?: boolean; rx?: number }) {
+  return (
+    <g>
+      <rect x={x} y={y} width={w} height={h} rx={rx} fill={active ? "rgba(255,122,51,0.16)" : "rgba(255,255,255,0.05)"} stroke={active ? "#ff9a5c" : "rgba(255,255,255,0.25)"} />
+      <text x={x + w / 2} y={y + h / 2 + (sub ? -2 : 4)} textAnchor="middle" fontSize="10.5" fill="rgba(255,255,255,0.9)" fontWeight={600}>
+        {label}
+      </text>
+      {sub && (
+        <text x={x + w / 2} y={y + h / 2 + 10} textAnchor="middle" fontSize="9" fill="rgba(255,255,255,0.55)" fontFamily="ui-monospace, monospace">
+          {sub}
+        </text>
+      )}
+    </g>
+  );
+}
+
+export function ProcessFlow({ s }: { s: FieldState }) {
+  const p = s.prod;
+  const env = ENVS[s.env];
+  const on = p.online && !p.dead;
+  const oil = on ? p.oil : 0;
+  const water = on ? p.water : 0;
+  const gas = on ? p.gas : 0;
+  const liquidMax = env.liquidCap;
+  const fmt = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v).toString());
+  const onshore = s.env === "onshore";
+  return (
+    <svg viewBox="0 0 300 150" className="block w-full" role="img" aria-label="Process flow diagram">
+      <Pipe d="M44 75 H56" rate={oil + water} color="#c9a46a" max={liquidMax} />
+      <Pipe d="M92 75 H104" rate={oil + water} color="#c9a46a" max={liquidMax} />
+      <Pipe d="M164 75 H184" rate={oil} color="#39e07d" max={env.oilCap} />
+      <Pipe d="M134 54 V26 H184" rate={gas} color="#ffd27a" max={20} />
+      <Pipe d="M134 96 V124 H184" rate={water} color="#4aa3ff" max={liquidMax} />
+      <Pipe d="M240 75 H246" rate={oil} color="#39e07d" max={env.oilCap} />
+      <Unit x={2} y={58} w={42} h={34} label={s.env === "deep" ? "Subsea" : "Well"} sub={`${Math.round(p.thp)} psi`} active={on} />
+      <Unit x={56} y={60} w={36} h={30} label="Choke" sub={`${Math.round(p.choke)}%`} active={on} />
+      <Unit x={104} y={54} w={60} h={42} rx={18} label="Separator" sub="3-phase" active={on} />
+      <Unit x={184} y={58} w={56} h={34} label={onshore ? "Treater" : "Stabiliser"} sub={`${fmt(oil)} bopd`} active={oil > 0} />
+      <Unit x={246} y={58} w={52} h={34} label="Storage" sub={`${Math.round((p.tank / env.storageBbl) * 100)}%`} active={p.offload > 0} />
+      <Unit x={184} y={10} w={114} h={32} label={onshore ? "Fuel gas + flare" : "Fuel + reinjection"} sub={`${p.gas.toFixed(1)} MMscf/d`} active={gas > 0} />
+      <Unit x={184} y={108} w={114} h={32} label="Water treatment" sub={`${fmt(water)} bwpd`} active={water > 0} />
+      <text x={272} y={104} textAnchor="middle" fontSize="8.5" fill="rgba(255,255,255,0.5)">
+        {p.offload > 0 ? `offloading ${Math.round(p.offload * 100)}%` : `${p.offloads} offloads`}
+      </text>
+    </svg>
+  );
 }

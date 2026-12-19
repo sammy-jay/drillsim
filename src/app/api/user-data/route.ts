@@ -54,6 +54,8 @@ async function save(request: Request) {
       value = mergeLearn(sanitizeLearn(existing?.value), sanitizeLearn(incoming));
     } else if (key === "drillsim.ddr.v1" && !Array.isArray(incoming)) {
       continue;
+    } else if (key === "drillsim.field.v1" && (typeof incoming !== "object" || incoming === null || Array.isArray(incoming))) {
+      continue;
     }
     await col.updateOne({ userId: user._id, key }, { $set: { value, updatedAt: now } }, { upsert: true });
     saved[key] = value;

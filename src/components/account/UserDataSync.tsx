@@ -6,7 +6,7 @@ import { LEARN_KEY, mergeLearn, sanitizeLearn } from "@/lib/learn/state";
 import { SYNC_KEYS, SYNC_META_KEY, isSyncKey, type SyncKey } from "@/lib/sync/keys";
 
 /*
- * Keeps the browser's saved progress (lessons, reports, plotter data) in step with the
+ * Keeps the browser's saved progress (lessons, reports, plotter data, Field Life) in step with the
  * signed-in account. Local storage stays the working copy so the app is instant and works
  * offline; this component pulls the account copy on load and pushes local changes back.
  *

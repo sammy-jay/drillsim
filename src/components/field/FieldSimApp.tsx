@@ -1,19 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   Activity,
   Anchor,
+  Aperture,
   ArrowRight,
   Camera,
   Check,
   Circle,
+  Cloud,
+  CloudLightning,
+  CloudRain,
+  CloudSun,
   Crosshair,
   Drill,
   Eye,
   EyeOff,
   Factory,
   Gauge,
+  ImageDown,
+  Keyboard,
+  LayoutGrid,
+  Lightbulb,
   LoaderCircle,
   Lock,
   Maximize2,
@@ -24,14 +33,24 @@ import {
   Play,
   Radar,
   RotateCcw,
+  Save,
   ScanLine,
+  ScrollText,
   Ship,
   Siren,
+  Sparkles,
   Sun,
   Tag,
+  Trophy,
+  Video,
+  Volume2,
+  VolumeX,
+  X,
 } from "lucide-react";
 import {
   ENVS,
+  PIT_BASE,
+  PUMP_GPS,
   RESERVOIR,
   SECTIONS,
   STAGES,
@@ -53,14 +72,35 @@ import {
   stageTasks,
   startTask,
   testRate,
+  tipOf,
   weakPoint,
+  weatherHolds,
   FieldStore,
   type Env,
+  type EventTag,
+  type FieldEvent,
   type FieldState,
 } from "@/lib/field/model";
+import {
+  DEFAULT_UI,
+  EMPTY_RAW,
+  FIELD_KEY,
+  FIELD_UI_KEY,
+  readRecords,
+  recordResult,
+  restoreRun,
+  savedRunInfo,
+  serializeRun,
+  type FieldRecord,
+  type FieldUi,
+  type PanelPos,
+} from "@/lib/field/save";
+import { useLocalStore } from "@/lib/localStore";
 import { cn } from "@/components/ui/Panel";
 import type { CameraId, World } from "./engine/World";
-import { Glass, HudTitle, LogPanel, MudWindow, ProdChart, Readout, SeismicPanel } from "./hud";
+import { FieldAudio, type Weather } from "./engine/audio";
+import { Glass, KillSheetView, LogPanel, MudLog, MudWindow, NodalChart, ProcessFlow, ProdChart, Readout, SeismicPanel } from "./hud";
+import { DragPanel, Section } from "./panels";
 
 const ENV_ICON: Record<Env, typeof Mountain> = { onshore: Mountain, shallow: Ship, deep: Anchor };
 
@@ -74,6 +114,29 @@ const CAMERAS: { id: CameraId; label: string; key: string; icon: typeof Camera }
   { id: "survey", label: "Aerial", key: "7", icon: Radar },
 ];
 
+const WEATHER: { id: Weather; label: string; icon: typeof Cloud }[] = [
+  { id: "clear", label: "Clear", icon: Sun },
+  { id: "rain", label: "Rain", icon: CloudRain },
+  { id: "storm", label: "Storm", icon: CloudLightning },
+];
+
+const SHORTCUTS: [string, string][] = [
+  ["Space", "Pause / resume"],
+  ["1 – 7", "Camera presets"],
+  ["X", "X-ray cutaway"],
+  ["L", "Labels"],
+  ["N", "Night shift"],
+  ["W", "Weather: auto → clear → rain → storm"],
+  ["C", "Cinematic orbit"],
+  ["M", "Mute sound"],
+  ["H", "Photo mode (hide the HUD)"],
+  ["P", "Save a screenshot"],
+  ["F", "Fullscreen"],
+  ["?", "This help"],
+];
+
+type Act = (fn: (s: FieldState) => void) => void;
+
 /* ------------------------------------------------------------------ */
 /* Small controls                                                      */
 /* ------------------------------------------------------------------ */
@@ -84,6 +147,7 @@ function HudButton({
   active,
   disabled,
   title,
+  hint,
   tone = "default",
   className,
 }: {
@@ -91,19 +155,22 @@ function HudButton({
   onClick?: () => void;
   active?: boolean;
   disabled?: boolean;
+  /** Accessible name and tooltip, for icon buttons. */
   title?: string;
+  /** Tooltip only: the visible text stays the accessible name. */
+  hint?: string;
   tone?: "default" | "accent" | "alarm" | "good";
   className?: string;
 }) {
   return (
     <button
       type="button"
-      title={title}
+      title={title ?? hint}
       aria-label={title}
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition select-none disabled:cursor-not-allowed disabled:opacity-35",
+        "inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition select-none active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-35",
         tone === "accent" && "bg-[#ff7a33] text-[#160a03] hover:bg-[#ff8c4d]",
         tone === "alarm" && "animate-pulse bg-[#d03b3b] text-white hover:bg-[#e04848]",
         tone === "good" && "bg-[#1f9d4d] text-white hover:bg-[#25b058]",
@@ -126,6 +193,7 @@ function HudSlider({
   onChange,
   hint,
   disabled,
+  marks,
 }: {
   label: string;
   value: number;
@@ -136,6 +204,8 @@ function HudSlider({
   onChange: (v: number) => void;
   hint?: ReactNode;
   disabled?: boolean;
+  /** Shaded recommended band on the track. */
+  marks?: [number, number];
 }) {
   return (
     <label className={cn("block", disabled && "opacity-40")}>
@@ -145,18 +215,43 @@ function HudSlider({
           {step < 1 ? value.toFixed(1) : Math.round(value)} <span className="text-white/45">{unit}</span>
         </span>
       </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="mt-1 h-1.5 w-full cursor-pointer accent-[#ff7a33]"
-      />
+      <div className="relative mt-1">
+        {marks && (
+          <div
+            className="pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-[#5fe08a]/25"
+            style={{ left: `${((marks[0] - min) / (max - min)) * 100}%`, width: `${((marks[1] - marks[0]) / (max - min)) * 100}%` }}
+          />
+        )}
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          disabled={disabled}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="relative h-1.5 w-full cursor-pointer accent-[#ff7a33]"
+        />
+      </div>
       {hint && <div className="mt-0.5 text-[10.5px] text-white/45">{hint}</div>}
     </label>
+  );
+}
+
+function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: [T, string][] }) {
+  return (
+    <div className="flex gap-0.5 rounded-lg bg-white/[0.05] p-0.5">
+      {items.map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => onChange(id)}
+          className={cn("flex-1 rounded-md px-2 py-1 text-[10.5px] font-semibold transition", value === id ? "bg-white/15 text-white" : "text-white/50 hover:text-white/80")}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -164,32 +259,73 @@ function HudSlider({
 /* Intro                                                               */
 /* ------------------------------------------------------------------ */
 
-function Intro({ env, onEnv, onStart }: { env: Env; onEnv: (e: Env) => void; onStart: () => void }) {
+function Intro({
+  env,
+  onEnv,
+  onStart,
+  saved,
+  onResume,
+  records,
+}: {
+  env: Env;
+  onEnv: (e: Env) => void;
+  onStart: () => void;
+  saved: ReturnType<typeof savedRunInfo>;
+  onResume: () => void;
+  records: Partial<Record<Env, FieldRecord>>;
+}) {
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/35 to-black/10 p-4 sm:p-8">
+    <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-end overflow-y-auto bg-gradient-to-t from-black/85 via-black/35 to-black/10 p-4 sm:p-8">
       <div className="pointer-events-auto mx-auto w-full max-w-5xl">
         <div className="mb-1 text-[11px] font-semibold tracking-[0.2em] text-[#ff9a5c] uppercase">DrillSim · Field Life</div>
         <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-5xl">From first seismic shot to last barrel.</h1>
         <p className="mt-3 max-w-2xl text-[14px] leading-relaxed text-white/70 sm:text-[15px]">
           Run a whole oilfield campaign in a live 3D scene. Shoot the survey, map the trap and plan the well. Then mobilise the
           rig, drill through overpressure, log the discovery, complete the well and bring it on stream through the production
-          facility. Every decision costs days and dollars.
+          facility. Every decision costs days and dollars. Turn the sound on.
         </p>
-        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+
+        {saved && (
+          <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-[#5fe08a]/35 bg-[#0d1a12]/70 p-3 backdrop-blur-md sm:p-4">
+            <Save className="size-5 text-[#5fe08a]" />
+            <div className="min-w-0 flex-1">
+              <div className="text-[14px] font-semibold text-white">Campaign in progress · {ENVS[saved.env].name}</div>
+              <div className="text-[12px] text-white/60">
+                Phase {saved.stageIndex + 1}/7 {saved.stage} · day {Math.floor(saved.day)} · spent {fmtMoney(saved.cost)}
+                {saved.savedAt && <> · saved {new Date(saved.savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</>}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onResume}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#1f9d4d] px-4 py-2.5 text-[14px] font-semibold text-white transition hover:bg-[#25b058]"
+            >
+              <Play className="size-4" /> Resume campaign
+            </button>
+          </div>
+        )}
+
+        <div className="mt-5 grid gap-3 sm:grid-cols-3">
           {(Object.keys(ENVS) as Env[]).map((id) => {
             const e = ENVS[id];
             const Icon = ENV_ICON[id];
             const on = env === id;
+            const best = records[id];
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => onEnv(id)}
                 className={cn(
-                  "rounded-xl border p-4 text-left backdrop-blur-md transition",
+                  "relative rounded-xl border p-4 text-left backdrop-blur-md transition",
                   on ? "border-[#ff7a33] bg-[#ff7a33]/15 ring-1 ring-[#ff7a33]/50" : "border-white/12 bg-black/45 hover:border-white/30",
                 )}
               >
+                {best && (
+                  <div className="absolute top-3 right-3 flex items-center gap-1 rounded-md bg-black/40 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#ffd27a]" title={`${best.runs} campaign${best.runs === 1 ? "" : "s"} completed`}>
+                    <Trophy className="size-3" /> {best.letter} · {best.score}
+                  </div>
+                )}
                 <div className="flex items-center gap-2">
                   <Icon className={cn("size-5", on ? "text-[#ff9a5c]" : "text-white/70")} />
                   <div className="text-[15px] font-semibold text-white">{e.name}</div>
@@ -220,13 +356,14 @@ function Intro({ env, onEnv, onStart }: { env: Env; onEnv: (e: Env) => void; onS
             onClick={onStart}
             className="inline-flex items-center gap-2 rounded-xl bg-[#ff7a33] px-5 py-3 text-[15px] font-semibold text-[#160a03] shadow-[0_8px_30px_rgba(255,122,51,0.35)] transition hover:bg-[#ff8c4d]"
           >
-            Start the campaign <ArrowRight className="size-4" />
+            {saved ? "Start a new campaign" : "Start the campaign"} <ArrowRight className="size-4" />
           </button>
           <div className="text-[12px] text-white/55">
             Drag to orbit · scroll to zoom · right-drag to pan · <kbd className="rounded bg-white/10 px-1">Space</kbd> pause ·{" "}
-            <kbd className="rounded bg-white/10 px-1">1–7</kbd> cameras · <kbd className="rounded bg-white/10 px-1">X</kbd> x-ray
+            <kbd className="rounded bg-white/10 px-1">1–7</kbd> cameras · <kbd className="rounded bg-white/10 px-1">?</kbd> all shortcuts
           </div>
         </div>
+        {saved && <p className="mt-2 text-[11.5px] text-white/45">Starting a new campaign replaces the saved one once it auto-saves.</p>}
       </div>
     </div>
   );
@@ -236,7 +373,7 @@ function Intro({ env, onEnv, onStart }: { env: Env; onEnv: (e: Env) => void; onS
 /* Mission panel                                                       */
 /* ------------------------------------------------------------------ */
 
-function Mission({ s, act }: { s: FieldState; act: (fn: (s: FieldState) => void) => void }) {
+function Mission({ s, act }: { s: FieldState; act: Act }) {
   const stage = STAGES[stageIndex(s.stage)];
   const tasks = stageTasks(s.stage, s.env);
   const next = tasks.find((t) => !s.done[t.id]);
@@ -245,18 +382,18 @@ function Mission({ s, act }: { s: FieldState; act: (fn: (s: FieldState) => void)
   const complete = stageComplete(s);
   const nextStage = STAGES[stageIndex(s.stage) + 1];
   const drillTasks = s.stage === "drill";
+  const tip = tipOf(s);
 
   return (
-    <Glass className="flex max-h-full min-h-0 flex-col">
-      <HudTitle right={<span className="font-mono text-[10.5px] text-white/45">{stageIndex(s.stage) + 1} / 7</span>}>Phase</HudTitle>
+    <div className="pb-3">
       <div className="px-3">
         <div className="text-[18px] leading-tight font-semibold text-white">{stage.title}</div>
         <p className="mt-1 text-[12.5px] leading-snug text-white/65">{stage.summary}</p>
       </div>
-      <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      <div className="mt-3 px-3">
         {!drillTasks && (
           <ol className="space-y-1">
-            {tasks.map((t) => {
+            {tasks.map((t, i) => {
               const isDone = Boolean(s.done[t.id]);
               const isRun = s.task?.id === t.id;
               const isNext = !isRun && next?.id === t.id;
@@ -264,20 +401,24 @@ function Mission({ s, act }: { s: FieldState; act: (fn: (s: FieldState) => void)
                 <li
                   key={t.id}
                   className={cn(
-                    "flex items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px]",
+                    "relative flex items-center gap-2 overflow-hidden rounded-lg px-2 py-1.5 text-[12.5px]",
                     isRun ? "bg-[#ff7a33]/15 text-white" : isNext ? "bg-white/[0.06] text-white" : isDone ? "text-white/55" : "text-white/35",
                   )}
                 >
+                  {isRun && s.task && <div className="absolute inset-y-0 left-0 bg-[#ff7a33]/15" style={{ width: `${Math.min(1, s.task.t / s.task.dur) * 100}%` }} />}
                   {isDone ? (
-                    <Check className="size-3.5 shrink-0 text-[#5fe08a]" />
+                    <Check className="relative size-3.5 shrink-0 text-[#5fe08a]" />
                   ) : isRun ? (
-                    <LoaderCircle className="size-3.5 shrink-0 animate-spin text-[#ff9a5c]" />
+                    <LoaderCircle className="relative size-3.5 shrink-0 animate-spin text-[#ff9a5c]" />
                   ) : isNext ? (
-                    <Circle className="size-3.5 shrink-0 text-[#ff9a5c]" />
+                    <Circle className="relative size-3.5 shrink-0 text-[#ff9a5c]" />
                   ) : (
-                    <Lock className="size-3 shrink-0" />
+                    <Lock className="relative size-3 shrink-0" />
                   )}
-                  <span className="truncate">{pick(t.title, s.env)}</span>
+                  <span className="relative truncate">
+                    <span className="mr-1 font-mono text-[10px] opacity-50">{i + 1}.</span>
+                    {pick(t.title, s.env)}
+                  </span>
                 </li>
               );
             })}
@@ -292,9 +433,12 @@ function Mission({ s, act }: { s: FieldState; act: (fn: (s: FieldState) => void)
             {s.task && s.task.id === focus.id ? (
               <div className="mt-3">
                 <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                  <div className="h-full rounded-full bg-[#ff7a33]" style={{ width: `${Math.min(1, s.task.t / s.task.dur) * 100}%` }} />
+                  <div className="h-full rounded-full bg-[#ff7a33] transition-[width] duration-100" style={{ width: `${Math.min(1, s.task.t / s.task.dur) * 100}%` }} />
                 </div>
-                <div className="mt-1 text-[11px] text-white/45">In progress…</div>
+                <div className="mt-1 flex justify-between text-[11px] text-white/45">
+                  <span className={cn(weatherHolds(s) && "text-[#ffc14d]")}>{weatherHolds(s) ? "Waiting on weather…" : "In progress…"}</span>
+                  <span className="font-mono">{Math.round(Math.min(1, s.task.t / s.task.dur) * 100)}%</span>
+                </div>
               </div>
             ) : (
               !focus.dynamic && (
@@ -311,8 +455,15 @@ function Mission({ s, act }: { s: FieldState; act: (fn: (s: FieldState) => void)
             Proceed to {nextStage.title.toLowerCase()} <ArrowRight className="size-3.5" />
           </HudButton>
         )}
+
+        {tip && (
+          <div className="mt-3 flex gap-2 rounded-lg border border-[#ffd27a]/20 bg-[#ffd27a]/[0.06] p-2.5 text-[11.5px] leading-snug text-[#f3e3bf]">
+            <Lightbulb className="mt-0.5 size-3.5 shrink-0 text-[#ffd27a]" />
+            <span>{tip}</span>
+          </div>
+        )}
       </div>
-    </Glass>
+    </div>
   );
 }
 
@@ -353,35 +504,55 @@ function DrillPlan({ s }: { s: FieldState }) {
 /* Instruments per phase                                               */
 /* ------------------------------------------------------------------ */
 
-function Instruments({ s, version, act }: { s: FieldState; version: number; act: (fn: (s: FieldState) => void) => void }) {
+const INSTRUMENT_TITLE: Record<FieldState["stage"], string> = {
+  survey: "Geophysics",
+  plan: "Well design",
+  rigup: "Mobilisation",
+  drill: "Driller's console",
+  evaluate: "Petrophysics",
+  complete: "Completion",
+  produce: "Production",
+};
+
+function Instruments({ s, version, act }: { s: FieldState; version: number; act: Act }) {
   const env = ENVS[s.env];
   switch (s.stage) {
     case "survey":
     case "plan":
       return (
         <>
-          <Glass>
-            <HudTitle right={<Radar className="size-3.5 text-white/40" />}>Seismic section · inline through the crest</HudTitle>
+          <Section title="Seismic section · inline through the crest" right={<Radar className="size-3.5 text-white/40" />}>
             <div className="px-3 pb-3">
               <SeismicPanel s={s} version={version} />
-              <div className="mt-2 grid grid-cols-2 gap-1.5">
-                <Readout label="Survey cost" value={fmtMoney(env.surveyCost)} />
-                <Readout label="Prospect STOIIP" value={s.done.interpret ? `${fmtMM(env.stoiip)}` : "—"} unit={s.done.interpret ? "stb" : undefined} />
+              <div className="mt-2 grid grid-cols-3 gap-1.5">
+                <Readout small label="Survey cost" value={fmtMoney(env.surveyCost)} />
+                <Readout small label="Traces" value={s.done.acquire ? "1.2 M" : "—"} />
+                <Readout small label="STOIIP" value={s.done.interpret ? fmtMM(env.stoiip) : "—"} unit={s.done.interpret ? "stb" : undefined} hint="Stock-tank oil initially in place: oil volume in the trap at surface conditions." />
+                <Readout small label="Fold" value={s.done.process ? "60" : "—"} hint="How many traces are stacked into each image point. Higher fold, less noise." />
+                <Readout small label="Bin size" value="25 × 25" unit="m" hint="Spacing of the image grid: smaller bins resolve smaller features." />
+                <Readout small label="Record" value="6" unit="s TWT" hint="Two-way travel time recorded per shot." />
               </div>
             </div>
-          </Glass>
+          </Section>
           {s.stage === "plan" && (
-            <Glass>
-              <HudTitle>Casing & mud plan</HudTitle>
+            <Section title="Casing & mud plan">
               <div className="px-3 pb-3">
                 {s.done.design ? (
                   <>
                     <MudWindow s={s} version={version} />
                     <table className="mt-2 w-full text-[11.5px]">
+                      <thead>
+                        <tr className="text-[10px] text-white/45 uppercase">
+                          <th className="py-1 text-left font-medium">Hole</th>
+                          <th className="py-1 text-left font-medium">Casing</th>
+                          <th className="py-1 text-right font-medium">Shoe</th>
+                          <th className="py-1 text-right font-medium">MW ppg</th>
+                        </tr>
+                      </thead>
                       <tbody>
                         {SECTIONS.map((sec) => (
                           <tr key={sec.id} className="border-t border-white/8">
-                            <td className="py-1 text-white/70">{sec.holeLabel} hole</td>
+                            <td className="py-1 text-white/70">{sec.holeLabel}</td>
                             <td className="py-1 text-white">{sec.casing}</td>
                             <td className="py-1 text-right font-mono text-white/70">{sec.to.toLocaleString("en-US")} ft</td>
                             <td className="py-1 text-right font-mono text-white/70">
@@ -391,28 +562,34 @@ function Instruments({ s, version, act }: { s: FieldState; version: number; act:
                         ))}
                       </tbody>
                     </table>
+                    <div className="mt-2 grid grid-cols-3 gap-1.5">
+                      <Readout small label="Planned TD" value={(TD + env.rkbFt).toLocaleString("en-US")} unit="ft MD" />
+                      <Readout small label="Max PP" value={ppAt(RESERVOIR.top).toFixed(1)} unit="ppg" />
+                      <Readout small label="Dry-hole AFE" value={fmtMoney(env.dayRate * 38 + 6_000_000)} hint="Authority for Expenditure: approved budget to drill and abandon if the well is dry." />
+                    </div>
                   </>
                 ) : (
                   <p className="text-[12px] text-white/55">The pore-pressure / fracture-gradient window and the casing seats appear once the well is designed.</p>
                 )}
               </div>
-            </Glass>
+            </Section>
           )}
         </>
       );
     case "rigup":
       return (
-        <Glass>
-          <HudTitle right={<Gauge className="size-3.5 text-white/40" />}>Rig & location</HudTitle>
+        <Section title="Rig & location" right={<Gauge className="size-3.5 text-white/40" />}>
           <div className="grid grid-cols-2 gap-1.5 px-3 pb-3">
-            <Readout label="Rig" value={env.rig.replace("Independent-leg ", "")} />
+            <Readout label="Rig" value={s.env === "onshore" ? "2,000 hp land" : s.env === "shallow" ? "Jack-up" : "Semi-sub"} hint={env.rig} />
             <Readout label="Day rate" value={fmtMoney(env.dayRate)} />
             <Readout label="Water depth" value={env.waterDepthFt ? env.waterDepthFt.toLocaleString("en-US") : "0"} unit="ft" />
-            <Readout label="RKB → mudline" value={env.rkbFt.toLocaleString("en-US")} unit="ft" />
+            <Readout label="RKB → mudline" value={env.rkbFt.toLocaleString("en-US")} unit="ft" hint="Rotary kelly bushing (the drill-floor datum) to the ground or seabed." />
             <Readout label="Planned TD" value={(TD + env.rkbFt).toLocaleString("en-US")} unit="ft MD" />
             <Readout label="Target" value={`${RESERVOIR.top.toLocaleString("en-US")}`} unit="ft BML" />
+            <Readout label="Hook capacity" value={s.env === "onshore" ? "750" : s.env === "shallow" ? "1,000" : "2,500"} unit="klb" />
+            <Readout label="BOP rating" value={s.env === "deep" ? "15,000" : "10,000"} unit="psi" />
           </div>
-        </Glass>
+        </Section>
       );
     case "drill":
       return <DrillInstruments s={s} version={version} act={act} />;
@@ -420,27 +597,31 @@ function Instruments({ s, version, act }: { s: FieldState; version: number; act:
     case "complete":
       return (
         <>
-          <Glass>
-            <HudTitle right={<Activity className="size-3.5 text-white/40" />}>Wireline logs · 7,000 ft to TD</HudTitle>
+          <Section title="Wireline logs · 7,000 ft to TD" right={<Activity className="size-3.5 text-white/40" />}>
             <div className="px-3 pb-3">
               <LogPanel s={s} version={version} />
             </div>
-          </Glass>
-          <Glass>
-            <HudTitle>Reservoir</HudTitle>
-            <div className="grid grid-cols-2 gap-1.5 px-3 pb-3">
-              <Readout label="Gas cap" value={s.done.petro ? `${RESERVOIR.goc - RESERVOIR.top}` : "—"} unit="ft" />
-              <Readout label="Oil column" value={s.done.petro ? `${RESERVOIR.owc - RESERVOIR.goc}` : "—"} unit="ft" tone={s.done.petro ? "good" : "default"} />
-              <Readout label="Pore pressure" value={ppAt(RESERVOIR.perfTop).toFixed(1)} unit="ppg" />
-              <Readout label="Test rate" value={s.done.test ? fmtK(testRate(s)) : "—"} unit={s.done.test ? "bopd" : undefined} tone={s.done.test ? "good" : "default"} />
+          </Section>
+          <Section title="Reservoir">
+            <div className="grid grid-cols-3 gap-1.5 px-3 pb-3">
+              <Readout small label="Gas cap" value={s.done.petro ? `${RESERVOIR.goc - RESERVOIR.top}` : "—"} unit="ft" />
+              <Readout small label="Oil column" value={s.done.petro ? `${RESERVOIR.owc - RESERVOIR.goc}` : "—"} unit="ft" tone={s.done.petro ? "good" : "default"} />
+              <Readout small label="Porosity" value={s.done.petro ? "24%" : "—"} />
+              <Readout small label="Sw" value={s.done.petro ? "22%" : "—"} hint="Water saturation: fraction of pore space holding water. The rest holds oil or gas." />
+              <Readout small label="Net / gross" value={s.done.petro ? "0.86" : "—"} hint="Fraction of the reservoir interval that is good-quality sand." />
+              <Readout small label="Pore pressure" value={ppAt(RESERVOIR.perfTop).toFixed(1)} unit="ppg" />
+              <Readout small label="Test rate" value={s.done.test ? fmtK(testRate(s)) : "—"} unit={s.done.test ? "bopd" : undefined} tone={s.done.test ? "good" : "default"} />
+              <Readout small label="PI" value={s.done.test ? env.pi.toString() : "—"} unit={s.done.test ? "bbl/d/psi" : undefined} hint="Productivity index: barrels per day for each psi of drawdown." />
+              <Readout small label="API gravity" value={s.done.test ? "34°" : "—"} hint="Light crude. Higher API, lighter oil, higher price." />
               {s.stage === "complete" && (
                 <>
-                  <Readout label="Perforations" value={s.done.perforate ? `${RESERVOIR.perfTop}–${RESERVOIR.perfBase}` : "—"} unit={s.done.perforate ? "ft" : undefined} />
-                  <Readout label="Well cost" value={fmtMoney(s.cost)} />
+                  <Readout small label="Perfs" value={s.done.perforate ? `${RESERVOIR.perfTop}–${RESERVOIR.perfBase}` : "—"} unit={s.done.perforate ? "ft" : undefined} />
+                  <Readout small label="Packer" value={s.done.tubing ? RESERVOIR.packer.toLocaleString("en-US") : "—"} unit={s.done.tubing ? "ft" : undefined} />
+                  <Readout small label="Well cost" value={fmtMoney(s.cost)} />
                 </>
               )}
             </div>
-          </Glass>
+          </Section>
         </>
       );
     case "produce":
@@ -448,47 +629,89 @@ function Instruments({ s, version, act }: { s: FieldState; version: number; act:
   }
 }
 
-function DrillInstruments({ s, version, act }: { s: FieldState; version: number; act: (fn: (s: FieldState) => void) => void }) {
+function DrillInstruments({ s, version, act }: { s: FieldState; version: number; act: Act }) {
+  const [chart, setChart] = useState<"window" | "log">("log");
   const d = s.drill;
+  const env = ENVS[s.env];
   const sec = SECTIONS[d.section];
   const f = formationAt(d.depth);
   const pp = ppAt(d.depth);
   const weak = weakPoint(d);
-  const gain = d.pit - 600;
+  const gain = d.pit - PIT_BASE;
   const busy = Boolean(s.task);
   const drilling = d.status === "drilling";
   const caseId = `case-${d.section}`;
   const canCase = canStart(s, caseId).ok;
   const dyn = ["shutin", "kill", "lcm", "trip", "free"].filter((id) => canStart(s, id).ok);
-  const set = (fn: (x: FieldState) => void) => act(fn);
   const done = d.status === "done";
+  const tvd = d.depth + env.waterDepthFt;
+  const pumping = d.status === "shut-in" ? 0 : d.flow;
+  const annArea = sec.hole * sec.hole - 25;
+  const av = pumping > 0 ? (24.5 * pumping) / annArea : 0;
+  const lag = pumping > 0 ? (((d.depth + env.rkbFt) * annArea) / 1029.4 / (pumping / 42)) : 0;
+  const spm = pumping / PUMP_GPS;
+  const overbal = (d.mw - pp) * 0.052 * tvd;
+  const killing = s.task?.id === "kill";
   return (
     <>
-      <Glass>
-        <HudTitle right={<span className="font-mono text-[10.5px] text-white/50">{f.name}</span>}>Driller&apos;s console</HudTitle>
+      <Section title={<span className="normal-case tracking-normal">{f.name}</span>} right={<span className="font-mono text-[10.5px] text-white/50">{d.status.replace("-", " ")}</span>}>
         <div className="grid grid-cols-3 gap-1.5 px-3">
           <Readout label="Depth" value={Math.round(mdOf(s)).toLocaleString("en-US")} unit="ft MD" />
           <Readout label="ROP" value={d.rop.toFixed(0)} unit="ft/h" tone={drilling ? "good" : "default"} />
-          <Readout label="Bit wear" value={`${Math.round(d.bitWear * 100)}%`} tone={d.bitWear > 0.7 ? "alarm" : d.bitWear > 0.45 ? "warn" : "default"} bar={d.bitWear} />
+          <Readout label="Bit wear" value={`${Math.round(d.bitWear * 100)}%`} tone={d.bitWear > 0.7 ? "alarm" : d.bitWear > 0.45 ? "warn" : "default"} bar={d.bitWear} hint={`Bit #${d.bits}. IADC dull ≈ ${Math.round(d.bitWear * 8)}`} />
           <Readout label="Torque" value={d.torque.toFixed(1)} unit="kft·lb" tone={d.status === "stuck" ? "alarm" : d.cuttings > 0.6 ? "warn" : "default"} />
-          <Readout label="SPP" value={Math.round(d.spp).toLocaleString("en-US")} unit="psi" />
+          <Readout label="SPP" value={Math.round(d.spp).toLocaleString("en-US")} unit="psi" hint="Stand-pipe pressure: the pumps' discharge pressure. Friction through the string, bit and annulus." />
           <Readout label="Hookload" value={Math.round(d.hookload).toString()} unit="klb" />
-          <Readout label="MW / ECD" value={`${d.mw.toFixed(1)}/${d.ecd.toFixed(2)}`} unit="ppg" tone={d.ecd > weak ? "alarm" : d.mw < pp ? "warn" : "default"} />
+          <Readout label="MW / ECD" value={`${d.mw.toFixed(1)}/${d.ecd.toFixed(1)}`} unit="ppg" tone={d.ecd > weak ? "alarm" : d.mw < pp ? "warn" : "default"} hint="Mud weight / equivalent circulating density: static mud weight plus annular friction while pumping." />
           <Readout label="Pit gain" value={`${gain >= 0 ? "+" : ""}${gain.toFixed(1)}`} unit="bbl" tone={d.kick ? "alarm" : d.losing ? "warn" : "default"} />
           <Readout label="Cuttings bed" value={`${Math.round(d.cuttings * 100)}%`} tone={d.cuttings > 0.75 ? "alarm" : d.cuttings > 0.45 ? "warn" : "default"} bar={d.cuttings} />
         </div>
-        <div className="px-3 pt-2 pb-3">
-          <div className="mb-1 flex justify-between text-[10.5px] text-white/50">
-            <span>Mud window · PP {pp.toFixed(1)} · shoe FG {weak.toFixed(1)} ppg</span>
-          </div>
-          <MudWindow s={s} version={version} />
+        <div className="mt-1.5 grid grid-cols-4 gap-1 px-3">
+          <Readout small label="Flow out" value={`${Math.round(d.flowOut)}%`} tone={d.flowOut > 108 ? "alarm" : d.flowOut < 92 && pumping > 0 ? "warn" : "default"} hint="Return-flow paddle. Above 100% the well is flowing (kick); below, mud is being lost." />
+          <Readout small label="Gas" value={d.gas.toFixed(d.gas < 10 ? 1 : 0)} unit="u" tone={d.gas > 150 ? "alarm" : d.gas > 40 ? "warn" : "default"} hint="Total gas in the returns from the mud-logging unit." />
+          <Readout small label="Dxc" value={d.dxc ? d.dxc.toFixed(2) : "—"} hint="Corrected d-exponent: ROP normalised for WOB, RPM, bit size and mud weight. It drops when pore pressure rises." />
+          <Readout small label="MSE" value={d.mse ? d.mse.toFixed(0) : "—"} unit="ksi" hint="Mechanical specific energy: energy spent per volume of rock. Close to rock strength = efficient drilling." />
+          <Readout small label="SPM" value={Math.round(spm).toString()} hint={`Pump strokes per minute at ${PUMP_GPS} gal/stroke.`} />
+          <Readout small label="AV" value={Math.round(av).toString()} unit="ft/min" tone={av > 0 && pumping < sec.minFlow ? "warn" : "default"} hint="Annular velocity around the drill pipe. It lifts cuttings to surface." />
+          <Readout small label="Lag" value={lag ? lag.toFixed(0) : "—"} unit="min" hint="Bottoms-up time: how long cuttings and gas take to reach the shakers." />
+          <Readout small label="Overbal." value={Math.round(overbal).toLocaleString("en-US")} unit="psi" tone={overbal < 0 ? "alarm" : overbal < 150 ? "warn" : "default"} hint="Hydrostatic pressure minus pore pressure at the bit." />
         </div>
-      </Glass>
-      <Glass>
-        <HudTitle>Controls</HudTitle>
+        <div className="px-3 pt-2.5 pb-3">
+          <Tabs
+            value={chart}
+            onChange={setChart}
+            items={[
+              ["log", "Mud log"],
+              ["window", "Pressure window"],
+            ]}
+          />
+          <div className="mt-2">
+            {chart === "window" ? (
+              <>
+                <div className="mb-1 text-[10.5px] text-white/50">
+                  PP {pp.toFixed(1)} · shoe FG {weak.toFixed(1)} ppg · hydrostatic {Math.round(d.mw * 0.052 * tvd).toLocaleString("en-US")} psi
+                </div>
+                <MudWindow s={s} version={version} />
+              </>
+            ) : (
+              <MudLog s={s} version={version} />
+            )}
+          </div>
+        </div>
+      </Section>
+
+      {d.kill && (
+        <Section title="Kill sheet · Wait & Weight" right={<Siren className="size-3.5 text-[#ffc14d]" />}>
+          <div className="px-3 pb-3">
+            <KillSheetView k={d.kill} progress={killing && s.task ? Math.min(1, s.task.t / s.task.dur) : null} version={version} />
+          </div>
+        </Section>
+      )}
+
+      <Section title="Controls">
         <div className="space-y-2.5 px-3 pb-3">
-          <HudSlider label="Weight on bit" value={d.wob} min={0} max={50} step={1} unit="klbf" onChange={(v) => set((x) => void (x.drill.wob = v))} disabled={done} />
-          <HudSlider label="Rotary speed" value={d.rpm} min={0} max={200} step={5} unit="rpm" onChange={(v) => set((x) => void (x.drill.rpm = v))} disabled={done} />
+          <HudSlider label="Weight on bit" value={d.wob} min={0} max={50} step={1} unit="klbf" onChange={(v) => act((x) => void (x.drill.wob = v))} disabled={done} marks={[15, 40]} />
+          <HudSlider label="Rotary speed" value={d.rpm} min={0} max={200} step={5} unit="rpm" onChange={(v) => act((x) => void (x.drill.rpm = v))} disabled={done} marks={[80, 160]} />
           <HudSlider
             label="Flow rate"
             value={d.flow}
@@ -496,8 +719,9 @@ function DrillInstruments({ s, version, act }: { s: FieldState; version: number;
             max={1100}
             step={10}
             unit="gpm"
-            onChange={(v) => set((x) => void (x.drill.flow = v))}
+            onChange={(v) => act((x) => void (x.drill.flow = v))}
             disabled={done || d.status === "shut-in"}
+            marks={sec.flowRange}
             hint={d.flow < sec.minFlow ? <span className="text-[#ffc14d]">Below {sec.minFlow} gpm: cuttings will build up</span> : undefined}
           />
           <HudSlider
@@ -507,8 +731,9 @@ function DrillInstruments({ s, version, act }: { s: FieldState; version: number;
             max={14}
             step={0.1}
             unit="ppg"
-            onChange={(v) => set((x) => void (x.drill.mwTarget = v))}
+            onChange={(v) => act((x) => void (x.drill.mwTarget = v))}
             disabled={done}
+            marks={sec.mwRange}
             hint={Math.abs(d.mwTarget - d.mw) > 0.05 ? `Conditioning the system: ${d.mw.toFixed(2)} → ${d.mwTarget.toFixed(1)} ppg` : undefined}
           />
           <div className="flex flex-wrap gap-1.5 pt-1">
@@ -518,7 +743,7 @@ function DrillInstruments({ s, version, act }: { s: FieldState; version: number;
                 active={drilling}
                 className="flex-1 py-2"
                 disabled={busy || (d.status !== "drilling" && d.status !== "off-bottom")}
-                onClick={() => set((x) => setOnBottom(x, x.drill.status !== "drilling"))}
+                onClick={() => act((x) => setOnBottom(x, x.drill.status !== "drilling"))}
               >
                 {drilling ? (
                   <>
@@ -532,7 +757,7 @@ function DrillInstruments({ s, version, act }: { s: FieldState; version: number;
               </HudButton>
             )}
             {canCase && (
-              <HudButton tone="good" className="flex-1 py-2" onClick={() => set((x) => startTask(x, caseId))}>
+              <HudButton tone="good" className="flex-1 py-2" onClick={() => act((x) => startTask(x, caseId))}>
                 Run {sec.casing} casing & cement
               </HudButton>
             )}
@@ -540,49 +765,73 @@ function DrillInstruments({ s, version, act }: { s: FieldState; version: number;
           {dyn.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {dyn.map((id) => (
-                <HudButton
-                  key={id}
-                  tone={id === "shutin" || id === "free" ? "alarm" : "accent"}
-                  className="flex-1 py-2"
-                  onClick={() => set((x) => startTask(x, id))}
-                  title={pick(TASK[id].desc, s.env)}
-                >
+                <HudButton key={id} tone={id === "shutin" || id === "free" ? "alarm" : "accent"} className="flex-1 py-2" onClick={() => act((x) => startTask(x, id))} hint={pick(TASK[id].desc, s.env)}>
                   {pick(TASK[id].button, s.env)}
                 </HudButton>
               ))}
             </div>
           )}
         </div>
-      </Glass>
+      </Section>
     </>
   );
 }
 
-function ProdInstruments({ s, version, act }: { s: FieldState; version: number; act: (fn: (s: FieldState) => void) => void }) {
+function ProdInstruments({ s, version, act }: { s: FieldState; version: number; act: Act }) {
+  const [chart, setChart] = useState<"history" | "nodal" | "process">("process");
   const p = s.prod;
   const env = ENVS[s.env];
   const espOk = canStart(s, "esp").ok;
+  const rf = p.cumOil / env.stoiip;
+  const utc = p.cumOil > 1000 ? (p.capex + p.cumOpex) / p.cumOil : null;
   return (
     <>
-      <Glass>
-        <HudTitle right={<Factory className="size-3.5 text-white/40" />}>{env.facilityName}</HudTitle>
+      <Section title={env.facilityName} right={<Factory className="size-3.5 text-white/40" />}>
         <div className="grid grid-cols-3 gap-1.5 px-3">
           <Readout label="Oil" value={fmtK(p.oil)} unit="bopd" tone={p.online && p.oil > 0 ? "good" : "default"} bar={p.oil / env.oilCap} />
-          <Readout label="Water cut" value={`${Math.round(p.wc * 100)}%`} tone={p.wc > 0.6 ? "warn" : "default"} bar={p.wc} />
+          <Readout label="Water cut" value={`${Math.round(p.wc * 100)}%`} tone={p.wc > 0.6 ? "warn" : "default"} bar={p.wc} hint="Share of produced liquid that is water (BS&W)." />
           <Readout label="Gas" value={p.gas.toFixed(1)} unit="MMscf/d" />
           <Readout label="Reservoir P" value={Math.round(p.pr).toLocaleString("en-US")} unit="psi" />
           <Readout label="BHP flowing" value={Math.round(p.pwf).toLocaleString("en-US")} unit="psi" />
-          <Readout label="GOR" value={Math.round(p.gor).toString()} unit="scf/bbl" />
+          <Readout label="GOR" value={Math.round(p.gor).toString()} unit="scf/bbl" hint="Gas-oil ratio. It climbs once reservoir pressure falls below the bubble point." />
           <Readout label="Cum. oil" value={fmtMM(p.cumOil)} unit="bbl" />
           <Readout label="Storage" value={`${Math.round((p.tank / env.storageBbl) * 100)}%`} bar={p.tank / env.storageBbl} />
           <Readout label="Cash" value={fmtMoney(p.cash)} tone={p.cash >= 0 ? "good" : "warn"} />
         </div>
-        <div className="px-3 pt-2 pb-3">
-          <ProdChart s={s} version={version} />
+        <div className="mt-1.5 grid grid-cols-4 gap-1 px-3">
+          <Readout small label="THP" value={Math.round(p.thp).toString()} unit="psi" hint="Tubing head pressure upstream of the choke." />
+          <Readout small label="Drawdown" value={Math.round(Math.max(0, p.pr - p.pwf)).toLocaleString("en-US")} unit="psi" hint="Reservoir pressure minus flowing bottom-hole pressure: the push that drives flow." />
+          <Readout small label="RF" value={`${(rf * 100).toFixed(1)}%`} hint="Recovery factor: share of the oil in place produced so far." />
+          <Readout small label="Liquid" value={fmtK(p.oil + p.water)} unit="blpd" tone={p.constrained ? "warn" : "default"} />
+          <Readout small label="Revenue" value={fmtMoney(p.revenueDay)} unit="/d" />
+          <Readout small label="Opex" value={fmtMoney(p.opexDay)} unit="/d" />
+          <Readout small label="Flare MMscf/d" value={p.flared.toFixed(2)} tone={p.flared > 1 ? "warn" : "default"} hint="Gas the facility cannot use or export is burnt at the flare." />
+          <Readout small label="CO₂ tonnes" value={fmtK(p.co2)} hint="Cumulative CO₂ from fuel gas and flaring." />
         </div>
-      </Glass>
-      <Glass>
-        <HudTitle>Production controls</HudTitle>
+        <div className="px-3 pt-2.5 pb-3">
+          <Tabs
+            value={chart}
+            onChange={setChart}
+            items={[
+              ["process", "Process"],
+              ["nodal", "Nodal (IPR/VLP)"],
+              ["history", "History"],
+            ]}
+          />
+          <div className="mt-2">
+            {chart === "process" && <ProcessFlow s={s} />}
+            {chart === "nodal" && <NodalChart s={s} version={version} />}
+            {chart === "history" && <ProdChart s={s} version={version} />}
+          </div>
+          {utc !== null && (
+            <div className="mt-2 text-[11px] text-white/50">
+              Unit technical cost <span className="font-mono text-white/80">${utc.toFixed(1)}/bbl</span> · break-even oil price{" "}
+              <span className="font-mono text-white/80">${(env.opexPerBbl + (p.capex / Math.max(1, p.cumOil))).toFixed(0)}</span>
+            </div>
+          )}
+        </div>
+      </Section>
+      <Section title="Production controls">
         <div className="space-y-2.5 px-3 pb-3">
           <HudSlider
             label="Choke opening"
@@ -593,6 +842,7 @@ function ProdInstruments({ s, version, act }: { s: FieldState; version: number; 
             unit="%"
             onChange={(v) => act((x) => void (x.prod.choke = v))}
             disabled={!p.online || p.ended}
+            marks={[35, 70]}
             hint="Opening the choke drops the flowing pressure and raises the rate, but drains pressure and pulls water in sooner."
           />
           <HudSlider label="Oil price" value={p.price} min={30} max={130} step={1} unit="$/bbl" onChange={(v) => act((x) => void (x.prod.price = v))} disabled={p.ended} />
@@ -610,13 +860,13 @@ function ProdInstruments({ s, version, act }: { s: FieldState; version: number; 
           </div>
           {p.paybackDay !== null && <div className="text-[11.5px] text-[#5fe08a]">Paid back after {Math.round(p.paybackDay)} days on stream.</div>}
         </div>
-      </Glass>
+      </Section>
     </>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Alarm & summary                                                     */
+/* Alarm, toast & summary                                              */
 /* ------------------------------------------------------------------ */
 
 function alarmOf(s: FieldState): { text: string; tone: "alarm" | "warn" } | null {
@@ -629,21 +879,57 @@ function alarmOf(s: FieldState): { text: string; tone: "alarm" | "warn" } | null
     if (d.status === "section-td") return { text: `Section TD. Run the ${SECTIONS[d.section].casing} casing.`, tone: "warn" };
   }
   if (s.stage === "produce" && s.prod.dead) return { text: "The well has died. Install an ESP to lift it.", tone: "alarm" };
+  if (weatherHolds(s)) return { text: `Waiting on weather: ${pick(TASK[s.task!.id].title, s.env).toLowerCase()} is on hold. The day rate keeps running.`, tone: "warn" };
   return null;
 }
 
-function Summary({ s, onRestart }: { s: FieldState; onRestart: () => void }) {
+const TOAST: Partial<Record<EventTag, { title: string; color: string }>> = {
+  discovery: { title: "Discovery!", color: "#5fe08a" },
+  "first-oil": { title: "First oil", color: "#5fe08a" },
+  payback: { title: "Payback", color: "#ffd27a" },
+  td: { title: "Well at TD", color: "#5fe08a" },
+  million: { title: "1 MM bbl", color: "#ffd27a" },
+  spud: { title: "Spud-in", color: "#ff9a5c" },
+  stage: { title: "New phase", color: "#ff9a5c" },
+  end: { title: "Field life complete", color: "#5fe08a" },
+};
+
+function Toast({ s }: { s: FieldState }) {
+  const e = s.events.find((x) => x.tag && TOAST[x.tag]);
+  if (!e || e.t === undefined || s.clock - e.t > 5 || s.clock < e.t) return null;
+  const k = TOAST[e.tag!]!;
+  const age = s.clock - e.t;
+  return (
+    <div className="flex justify-center" style={{ opacity: age > 4.3 ? Math.max(0, (5 - age) / 0.7) : 1 }}>
+      <div className="pointer-events-auto flex max-w-xl animate-[fl-pop_0.45s_ease-out] items-center gap-3 rounded-2xl border border-white/15 bg-[#0c0e12]/85 px-4 py-2.5 shadow-[0_12px_50px_rgba(0,0,0,0.5)] backdrop-blur-md">
+        <Sparkles className="size-5 shrink-0" style={{ color: k.color }} />
+        <div className="min-w-0">
+          <div className="text-[13px] font-semibold" style={{ color: k.color }}>
+            {k.title}
+          </div>
+          <div className="text-[12px] leading-snug text-white/75">{e.text}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Summary({ s, onRestart, best }: { s: FieldState; onRestart: () => void; best: FieldRecord | undefined }) {
   const g = grade(s);
   const p = s.prod;
   const env = ENVS[s.env];
   const npv = p.cash;
+  const newBest = !best || best.score <= g.score;
   return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
+    <div className="absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-sm">
       <Glass className="w-full max-w-xl p-6">
         <div className="text-[11px] font-semibold tracking-[0.2em] text-[#ff9a5c] uppercase">Field life complete · {env.name}</div>
         <div className="mt-2 flex items-end gap-4">
           <div className="text-6xl font-semibold text-white">{g.letter}</div>
           <div className="pb-2 text-[14px] text-white/70">Score {g.score} / 100</div>
+          <div className={cn("mb-2 ml-auto flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-semibold", newBest ? "bg-[#ffd27a]/15 text-[#ffd27a]" : "bg-white/8 text-white/60")}>
+            <Trophy className="size-3.5" /> {newBest ? "New personal best" : `Your best: ${best!.letter} · ${best!.score}`}
+          </div>
         </div>
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Readout label="Ultimate recovery" value={fmtMM(p.cumOil)} unit="bbl" tone="good" />
@@ -655,6 +941,9 @@ function Summary({ s, onRestart }: { s: FieldState; onRestart: () => void }) {
           <Readout label="Kicks" value={String(s.drill.kicks)} tone={s.drill.kicks ? "warn" : "good"} />
           <Readout label="Incidents" value={String(s.drill.incidents)} tone={s.drill.incidents ? "alarm" : "good"} />
           <Readout label="NPT" value={s.npt.toFixed(1)} unit="days" />
+          <Readout label="Peak rate" value={fmtK(p.peak)} unit="bopd" />
+          <Readout label="Unit cost" value={p.cumOil ? `$${((p.capex + p.cumOpex) / p.cumOil).toFixed(1)}` : "—"} unit="/bbl" />
+          <Readout label="CO₂" value={fmtK(p.co2)} unit="t" />
         </div>
         <p className="mt-4 text-[13px] leading-relaxed text-white/70">
           {s.drill.incidents
@@ -674,28 +963,106 @@ function Summary({ s, onRestart }: { s: FieldState; onRestart: () => void }) {
   );
 }
 
+function Help({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={onClose}>
+      <Glass className="w-full max-w-md p-5">
+        <div onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center justify-between">
+            <div className="text-[14px] font-semibold">Keyboard shortcuts</div>
+            <HudButton title="Close" className="px-2" onClick={onClose}>
+              <X className="size-3.5" />
+            </HudButton>
+          </div>
+          <div className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[12.5px]">
+            {SHORTCUTS.map(([k, v]) => (
+              <div key={k} className="contents">
+                <kbd className="rounded-md bg-white/10 px-2 py-0.5 text-center font-mono text-[11.5px]">{k}</kbd>
+                <span className="text-white/75">{v}</span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-4 text-[11.5px] leading-relaxed text-white/50">
+            Drag a panel by its header to move it, use the chevron to minimise it, and double-click a header to snap it back. Progress saves
+            automatically to your account.
+          </p>
+        </div>
+      </Glass>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* App                                                                 */
 /* ------------------------------------------------------------------ */
 
 export function FieldSimApp() {
   const [store] = useState(() => new FieldStore("onshore"));
+  const [audio] = useState(() => new FieldAudio());
   const version = useSyncExternalStore(store.subscribe, store.getVersion, store.getVersion);
   const s = store.state;
   const rootRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<World | null>(null);
+  const [rawSave, setRawSave] = useLocalStore<unknown>(FIELD_KEY, EMPTY_RAW);
+  const [uiRaw, setUi] = useLocalStore<FieldUi>(FIELD_UI_KEY, DEFAULT_UI);
+  const ui: FieldUi = { ...DEFAULT_UI, ...uiRaw, panels: { ...DEFAULT_UI.panels, ...(uiRaw?.panels ?? {}) } };
+  const records = useMemo(() => readRecords(rawSave), [rawSave]);
+  const saved = useMemo(() => savedRunInfo(rawSave), [rawSave]);
+  const savedAt = typeof (rawSave as { savedAt?: unknown } | null)?.savedAt === "string" ? (rawSave as { savedAt: string }).savedAt : null;
+
   const [xray, setXray] = useState<boolean | null>(null);
   const [night, setNight] = useState(false);
   const [labels, setLabels] = useState(true);
+  /** null = follow the simulated weather. */
+  const [weatherSel, setWeatherSel] = useState<Weather | null>(null);
+  const [cinematic, setCinematic] = useState(false);
+  const [hud, setHud] = useState(true);
+  const [help, setHelp] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const [confirmRestart, setConfirmRestart] = useState(false);
   const [full, setFull] = useState(false);
+  const [front, setFront] = useState("instruments");
   const [cam, setCam] = useState<{ id: CameraId; n: number } | null>(null);
   const [panel, setPanel] = useState<"mission" | "instruments" | null>("mission");
   const [loadError, setLoadError] = useState<string | null>(null);
-  const optsRef = useRef({ xray, night, labels });
+  const optsRef = useRef({ xray, night, labels, weatherSel, cinematic });
+  const saveRef = useRef<() => void>(() => {});
 
   const act = useCallback((fn: (x: FieldState) => void) => store.act(fn), [store]);
   const env = s.env;
+
+  // Auto-save: the running campaign, or the result once the field reaches its economic limit.
+  useEffect(() => {
+    const recorded = new WeakSet<FieldState>();
+    saveRef.current = () => {
+      const st = store.state;
+      if (!st.started) return;
+      if (st.prod.ended) {
+        if (recorded.has(st)) return;
+        recorded.add(st);
+        setRawSave((prev: unknown) => ({ v: 1, run: null, savedAt: new Date().toISOString(), records: recordResult(readRecords(prev), st) }));
+        return;
+      }
+      setRawSave((prev: unknown) => ({ v: 1, run: serializeRun(st), savedAt: new Date().toISOString(), records: readRecords(prev) }));
+    };
+    const id = window.setInterval(() => saveRef.current(), 15_000);
+    const flush = () => saveRef.current();
+    const onVis = () => {
+      if (document.visibilityState === "hidden") {
+        flush();
+        audio.suspend(true);
+      } else audio.suspend(false);
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVis);
+      flush();
+    };
+  }, [store, setRawSave, audio]);
 
   // Build the 3D world for the chosen environment and run the frame loop.
   useEffect(() => {
@@ -705,6 +1072,11 @@ export function FieldSimApp() {
     let raf = 0;
     let last = performance.now();
     let cancelled = false;
+    let seenState: FieldState | null = null;
+    let lastEvent = 0;
+    let lastBolt = 0;
+    let lastKey = "";
+    let perf = 0;
     import("./engine/World")
       .then(({ World }) => {
         if (cancelled) return;
@@ -714,13 +1086,50 @@ export function FieldSimApp() {
           setLoadError(e instanceof Error ? e.message : "WebGL is not available.");
           return;
         }
-        world.opts = { ...optsRef.current };
+        world.opts = { ...optsRef.current, weather: optsRef.current.weatherSel ?? "clear" };
         worldRef.current = world;
         const loop = (now: number) => {
           const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
           last = now;
           store.tick(dt);
-          world!.update(store.state, dt);
+          const st = store.state;
+          const w = world!;
+          if (st !== seenState) {
+            seenState = st;
+            lastEvent = st.events[0]?.id ?? 0;
+            audio.markSeen(lastEvent);
+            lastKey = "";
+          }
+          // New mission-log entries: sounds and camera kicks.
+          const top = st.events[0];
+          if (top && top.id > lastEvent) {
+            const fresh = st.events.filter((e) => e.id > lastEvent).reverse();
+            lastEvent = top.id;
+            for (const e of fresh) {
+              audio.event(e, st.env !== "onshore");
+              if (e.tag === "kick") w.shake(0.45);
+              if (e.tag === "incident") w.shake(0.9);
+            }
+          }
+          // Perforating guns rattle the camera.
+          const pp = st.task?.id === "perforate" ? st.task.t / st.task.dur : 0;
+          if ((perf < 0.42 && pp >= 0.42) || (perf < 0.5 && pp >= 0.5) || (perf < 0.56 && pp >= 0.56)) w.shake(0.8);
+          perf = pp;
+          if (w.lightning > lastBolt) {
+            lastBolt = w.lightning;
+            audio.thunder(0.3 + Math.random() * 2.2);
+          }
+          const o = optsRef.current;
+          const weatherNow = o.weatherSel ?? st.weather.kind;
+          w.opts = { xray: o.xray, night: o.night, labels: o.labels, cinematic: o.cinematic, weather: weatherNow };
+          w.update(st, dt);
+          audio.update(st, dt, w.listen(), o.night ? 1 : 0, weatherNow);
+          // Save on every milestone.
+          const key = `${st.stage}|${Object.keys(st.done).length}|${st.task?.id ?? ""}|${st.paused}|${st.prod.ended}|${st.drill.casingSet}`;
+          if (key !== lastKey) {
+            if (lastKey) saveRef.current();
+            lastKey = key;
+          }
           raf = requestAnimationFrame(loop);
         };
         raf = requestAnimationFrame(loop);
@@ -732,18 +1141,33 @@ export function FieldSimApp() {
       world?.dispose();
       worldRef.current = null;
     };
-  }, [env, store]);
+  }, [env, store, audio]);
+
+  useEffect(() => () => audio.dispose(), [audio]);
 
   useEffect(() => {
-    optsRef.current = { xray, night, labels };
-    if (worldRef.current) worldRef.current.opts = { xray, night, labels };
-  }, [xray, night, labels]);
+    optsRef.current = { xray, night, labels, weatherSel, cinematic };
+  }, [xray, night, labels, weatherSel, cinematic]);
+
+  useEffect(() => {
+    audio.setVolume(ui.volume, ui.muted);
+  }, [audio, ui.volume, ui.muted]);
 
   useEffect(() => {
     const onFs = () => setFull(Boolean(document.fullscreenElement));
     document.addEventListener("fullscreenchange", onFs);
     return () => document.removeEventListener("fullscreenchange", onFs);
   }, []);
+
+  const setPanelPos = useCallback(
+    (id: string, pos: PanelPos) => setUi((prev) => ({ ...DEFAULT_UI, ...prev, panels: { ...(prev?.panels ?? {}), [id]: pos } })),
+    [setUi],
+  );
+  const resetLayout = useCallback(() => setUi((prev) => ({ ...DEFAULT_UI, ...prev, panels: {} })), [setUi]);
+  const toggleMute = useCallback(() => {
+    audio.unlock();
+    setUi((prev) => ({ ...DEFAULT_UI, ...prev, muted: !(prev?.muted ?? false) }));
+  }, [setUi, audio]);
 
   const goCam = useCallback(
     (id: CameraId) => {
@@ -758,25 +1182,58 @@ export function FieldSimApp() {
     else void rootRef.current?.requestFullscreen?.();
   }, []);
 
+  const screenshot = useCallback(() => {
+    const url = worldRef.current?.snapshot();
+    if (!url) return;
+    const st = store.state;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `field-life-${st.env}-${st.stage}-day${Math.floor(st.day)}.png`;
+    a.click();
+    audio.click();
+  }, [store, audio]);
+
+  const cycleWeather = useCallback(() => setWeatherSel((w) => (w === null ? "clear" : w === "clear" ? "rain" : w === "rain" ? "storm" : null)), []);
+
   const start = useCallback(() => {
+    audio.unlock();
     store.act((x) => {
       x.started = true;
     });
     setCam(null);
-  }, [store]);
+  }, [store, audio]);
 
-  const restart = useCallback(() => {
-    store.reset(store.state.env);
+  const resume = useCallback(() => {
+    audio.unlock();
+    const run = restoreRun((rawSave as { run?: unknown } | null)?.run);
+    if (!run) return;
+    store.load(run);
     setCam(null);
     setXray(null);
-  }, [store]);
+  }, [store, rawSave, audio]);
+
+  const restart = useCallback(() => {
+    setConfirmRestart(false);
+    const st = store.state;
+    if (st.started && !st.prod.ended) setRawSave((prev: unknown) => ({ v: 1, run: null, savedAt: null, records: readRecords(prev) }));
+    store.reset(st.env);
+    setCam(null);
+    setXray(null);
+  }, [store, setRawSave]);
 
   // Keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) return;
+      audio.unlock();
       const st = store.state;
+      if (e.key === "Escape") {
+        setHelp(false);
+        setHud(true);
+        setConfirmRestart(false);
+        return;
+      }
       if (e.code === "Space") {
         if (!st.started) return;
         e.preventDefault();
@@ -790,20 +1247,38 @@ export function FieldSimApp() {
       else if (k === "l") setLabels((v) => !v);
       else if (k === "n") setNight((v) => !v);
       else if (k === "f") toggleFull();
+      else if (k === "w") cycleWeather();
+      else if (k === "c") setCinematic((v) => !v);
+      else if (k === "m") toggleMute();
+      else if (k === "h") setHud((v) => !v);
+      else if (k === "p") screenshot();
+      else if (e.key === "?") setHelp((v) => !v);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [store, goCam, toggleFull]);
+  }, [store, goCam, toggleFull, cycleWeather, toggleMute, screenshot, audio]);
 
   const activeCam = cam && cam.n === s.view.n ? cam.id : s.view.id;
   const autoXray = activeCam !== "rig" && activeCam !== "facility";
   const xrayOn = xray ?? autoXray;
   const alarm = s.started ? alarmOf(s) : null;
   const si = stageIndex(s.stage);
+  const W = WEATHER.find((x) => x.id === (weatherSel ?? s.weather.kind))!;
+  const showHud = s.started && hud;
+  const logItems: FieldEvent[] = s.events.slice(0, logOpen ? 25 : 3);
 
   return (
-    <div ref={rootRef} className="relative h-[calc(100dvh-57px)] min-h-[560px] overflow-hidden bg-[#06080b] text-white lg:h-dvh">
+    <div
+      ref={rootRef}
+      onPointerDown={() => audio.unlock()}
+      onClickCapture={(e) => {
+        if ((e.target as HTMLElement).closest("button")) audio.click();
+      }}
+      className="relative h-[calc(100dvh-57px)] min-h-[560px] overflow-hidden bg-[#06080b] text-white lg:h-dvh"
+    >
+      <style>{`@keyframes fl-pop{0%{transform:translateY(-10px) scale(.96);opacity:0}100%{transform:none;opacity:1}}@keyframes fl-flash{0%,100%{opacity:0}50%{opacity:.35}}`}</style>
       <div ref={viewRef} className="absolute inset-0" />
+      {alarm?.tone === "alarm" && !s.paused && <div className="pointer-events-none absolute inset-0 z-[5] animate-[fl-flash_1.1s_ease-in-out_infinite] shadow-[inset_0_0_120px_rgba(220,40,40,0.9)]" />}
       {loadError && (
         <div className="absolute inset-0 z-40 flex items-center justify-center p-6">
           <Glass className="max-w-md p-5 text-[14px]">
@@ -813,9 +1288,19 @@ export function FieldSimApp() {
         </div>
       )}
 
-      {!s.started && <Intro env={env} onEnv={(e) => store.reset(e)} onStart={start} />}
+      {!s.started && <Intro env={env} onEnv={(e) => store.reset(e)} onStart={start} saved={saved} onResume={resume} records={records} />}
 
-      {s.started && (
+      {s.started && !hud && (
+        <button
+          type="button"
+          onClick={() => setHud(true)}
+          className="absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/45 px-3 py-1 text-[11.5px] font-medium text-white/70 backdrop-blur hover:text-white"
+        >
+          Photo mode · press H or click to show the HUD
+        </button>
+      )}
+
+      {showHud && (
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col gap-2 p-2 sm:p-3">
           {/* Top bar */}
           <div className="flex flex-wrap items-start gap-2">
@@ -828,16 +1313,28 @@ export function FieldSimApp() {
                 <div className="text-[12.5px] font-semibold">Field Life</div>
                 <div className="text-[10.5px] text-white/55">{ENVS[env].title}</div>
               </div>
-              <HudButton title="Restart" className="ml-1 px-2" onClick={restart}>
-                <RotateCcw className="size-3.5" />
-              </HudButton>
+              {confirmRestart ? (
+                <div className="ml-1 flex items-center gap-1">
+                  <span className="text-[11px] text-white/70">Abandon?</span>
+                  <HudButton tone="alarm" className="animate-none px-2" onClick={restart}>
+                    Yes
+                  </HudButton>
+                  <HudButton className="px-2" onClick={() => setConfirmRestart(false)}>
+                    No
+                  </HudButton>
+                </div>
+              ) : (
+                <HudButton title="Restart" className="ml-1 px-2" onClick={() => (s.prod.ended ? restart() : setConfirmRestart(true))}>
+                  <RotateCcw className="size-3.5" />
+                </HudButton>
+              )}
             </Glass>
             <Glass className="order-3 flex min-w-0 flex-1 basis-full items-center gap-1 overflow-x-auto px-2 py-2 xl:order-none xl:basis-auto">
               {STAGES.map((st, i) => {
                 const isDone = i < si || (i === si && stageComplete(s) && st.id !== "produce");
                 const cur = i === si;
                 return (
-                  <div key={st.id} className="flex min-w-fit items-center gap-1">
+                  <div key={st.id} className="flex min-w-fit items-center gap-1" title={st.summary}>
                     <div
                       className={cn(
                         "flex items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] font-semibold whitespace-nowrap",
@@ -867,8 +1364,13 @@ export function FieldSimApp() {
                 <div className="text-[10px] text-white/45 uppercase">NPT</div>
                 <div className={cn("font-mono text-[13px] font-semibold tabular-nums", s.npt > 0 && "text-[#ffc14d]")}>{s.npt.toFixed(1)} d</div>
               </div>
+              {savedAt && (
+                <div className="hidden items-center gap-1 text-[10.5px] text-white/45 2xl:flex" title="Progress auto-saves to your account">
+                  <Save className="size-3" /> {new Date(savedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+                </div>
+              )}
               <div className="flex items-center gap-1">
-                <HudButton title={s.paused ? "Resume (Space)" : "Pause (Space)"} className="px-2" onClick={() => act((x) => void (x.paused = !x.paused))}>
+                <HudButton title={s.paused ? "Resume (Space)" : "Pause (Space)"} active={s.paused} className="px-2" onClick={() => act((x) => void (x.paused = !x.paused))}>
                   {s.paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
                 </HudButton>
                 {([1, 4, 16] as const).map((v) => (
@@ -892,6 +1394,7 @@ export function FieldSimApp() {
               </div>
             </div>
           )}
+          {!alarm && <Toast s={s} />}
           {s.paused && (
             <div className="flex justify-center">
               <div className="pointer-events-auto rounded-lg bg-black/60 px-3 py-1 text-[12px] font-semibold text-white/80">Paused · press Space</div>
@@ -899,35 +1402,63 @@ export function FieldSimApp() {
           )}
 
           {/* Side panels */}
-          <div className="flex min-h-0 flex-1 items-start justify-between gap-2">
-            <div className={cn("flex max-h-full min-h-0 w-full flex-col sm:w-[330px]", panel !== "mission" && "max-md:hidden")}>
+          <div className="relative flex min-h-0 flex-1 items-start justify-between gap-2">
+            <DragPanel
+              id="mission"
+              title="Phase"
+              right={<span className="font-mono text-[10.5px] text-white/45">{si + 1} / 7</span>}
+              pos={ui.panels.mission}
+              onPos={setPanelPos}
+              bounds={rootRef}
+              front={front === "mission"}
+              onFront={setFront}
+              className={cn("w-full sm:w-[330px]", panel !== "mission" && "max-md:hidden")}
+            >
               <Mission s={s} act={act} />
-            </div>
-            <div className={cn("flex max-h-full min-h-0 w-full flex-col gap-2 overflow-y-auto sm:w-[340px]", panel !== "instruments" && "max-md:hidden")}>
+            </DragPanel>
+            <DragPanel
+              id="instruments"
+              title={INSTRUMENT_TITLE[s.stage]}
+              right={<Gauge className="size-3.5 text-white/35" />}
+              pos={ui.panels.instruments}
+              onPos={setPanelPos}
+              bounds={rootRef}
+              front={front === "instruments"}
+              onFront={setFront}
+              className={cn("w-full sm:w-[360px]", panel !== "instruments" && "max-md:hidden")}
+            >
               <Instruments s={s} version={version} act={act} />
-            </div>
+            </DragPanel>
           </div>
 
           {/* Bottom bar */}
           <div className="flex flex-wrap items-end gap-2">
-            <Glass className="hidden max-w-[420px] min-w-0 flex-1 px-3 py-2 lg:block">
-              <ul className="space-y-0.5">
-                {s.events.slice(0, 3).map((e, i) => (
-                  <li key={e.id} className={cn("flex gap-2 text-[11.5px] leading-snug", i > 0 && "opacity-60")}>
+            <DragPanel
+              id="log"
+              title="Mission log"
+              right={
+                <button type="button" onClick={() => setLogOpen((v) => !v)} className="rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-white/50 hover:bg-white/10 hover:text-white">
+                  {logOpen ? "Less" : "All"}
+                </button>
+              }
+              pos={ui.panels.log}
+              onPos={setPanelPos}
+              bounds={rootRef}
+              front={front === "log"}
+              onFront={setFront}
+              className={cn("w-full sm:w-[420px]", logOpen ? "flex max-h-[40vh]" : "hidden lg:flex")}
+            >
+              <ul className="space-y-0.5 px-3 pb-2">
+                {logItems.map((e, i) => (
+                  <li key={e.id} className={cn("flex gap-2 text-[11.5px] leading-snug", !logOpen && i > 0 && "opacity-60")}>
                     <span className="shrink-0 font-mono text-white/45">{e.at}</span>
-                    <span
-                      className={cn(
-                        e.kind === "alarm" ? "text-[#ff8a8a]" : e.kind === "warn" ? "text-[#ffc14d]" : e.kind === "good" ? "text-[#7fe7a2]" : "text-white/80",
-                      )}
-                    >
-                      {e.text}
-                    </span>
+                    <span className={cn(e.kind === "alarm" ? "text-[#ff8a8a]" : e.kind === "warn" ? "text-[#ffc14d]" : e.kind === "good" ? "text-[#7fe7a2]" : "text-white/80")}>{e.text}</span>
                   </li>
                 ))}
-                {s.events.length === 0 && <li className="text-[11.5px] text-white/45">Mission log: events appear here as the campaign unfolds.</li>}
+                {s.events.length === 0 && <li className="text-[11.5px] text-white/45">Events appear here as the campaign unfolds.</li>}
               </ul>
-            </Glass>
-            <Glass className="mx-auto flex flex-wrap items-center gap-1 px-2 py-1.5">
+            </DragPanel>
+            <Glass className="mx-auto flex flex-wrap items-center justify-center gap-1 px-2 py-1.5">
               <div className="flex gap-1 md:hidden">
                 <HudButton active={panel === "mission"} onClick={() => setPanel((v) => (v === "mission" ? null : "mission"))}>
                   Phase
@@ -941,30 +1472,73 @@ export function FieldSimApp() {
                 return (
                   <HudButton key={c.id} active={activeCam === c.id} title={`${c.label} (${c.key})`} onClick={() => goCam(c.id)}>
                     <Icon className="size-3.5" />
-                    <span className="hidden xl:inline">{c.label}</span>
+                    <span className="hidden 2xl:inline">{c.label}</span>
                   </HudButton>
                 );
               })}
-              <div className="mx-1 h-5 w-px bg-white/15" />
+              <div className="mx-1 h-5 w-px bg-white/15 max-sm:hidden" />
               <HudButton active={xrayOn} title="X-ray: open the cutaway (X)" onClick={() => setXray(!xrayOn)}>
                 {xrayOn ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
-                <span className="hidden xl:inline">X-ray</span>
               </HudButton>
-              <HudButton active={labels} title="Labels (L)" onClick={() => setLabels((v) => !v)}>
+              <HudButton active={labels} title="Labels (L)" onClick={() => setLabels((v) => !v)} className="max-sm:hidden">
                 <Tag className="size-3.5" />
               </HudButton>
               <HudButton active={night} title="Night shift (N)" onClick={() => setNight((v) => !v)}>
                 {night ? <Moon className="size-3.5" /> : <Sun className="size-3.5" />}
               </HudButton>
-              <HudButton title="Fullscreen (F)" onClick={toggleFull}>
+              <HudButton active={weatherSel !== null} title={`Weather: ${weatherSel ? W.label : `auto (${W.label.toLowerCase()})`} (W)`} onClick={cycleWeather}>
+                {weatherSel ? <W.icon className="size-3.5" /> : <CloudSun className="size-3.5" />}
+                {s.weather.kind === "storm" && weatherSel === null && <span className="size-1.5 rounded-full bg-[#ffc14d]" />}
+              </HudButton>
+              <HudButton active={cinematic} title="Cinematic orbit (C)" onClick={() => setCinematic((v) => !v)} className="max-sm:hidden">
+                <Video className="size-3.5" />
+              </HudButton>
+              <div className="mx-1 h-5 w-px bg-white/15 max-sm:hidden" />
+              <div className="flex items-center gap-1">
+                <HudButton active={!ui.muted} title={ui.muted ? "Unmute (M)" : "Mute (M)"} onClick={toggleMute}>
+                  {ui.muted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
+                </HudButton>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={ui.muted ? 0 : ui.volume}
+                  aria-label="Volume"
+                  onChange={(e) => {
+                    audio.unlock();
+                    const v = Number(e.target.value);
+                    setUi((prev) => ({ ...DEFAULT_UI, ...prev, volume: v, muted: v === 0 }));
+                  }}
+                  className="hidden h-1 w-16 cursor-pointer accent-[#ff7a33] sm:block"
+                />
+              </div>
+              <div className="mx-1 h-5 w-px bg-white/15 max-sm:hidden" />
+              <HudButton title="Photo mode: hide the HUD (H)" onClick={() => setHud(false)} className="max-sm:hidden">
+                <Aperture className="size-3.5" />
+              </HudButton>
+              <HudButton title="Save screenshot (P)" onClick={screenshot} className="max-sm:hidden">
+                <ImageDown className="size-3.5" />
+              </HudButton>
+              <HudButton title="Reset panel layout" onClick={resetLayout} className="max-md:hidden">
+                <LayoutGrid className="size-3.5" />
+              </HudButton>
+              <HudButton title="Shortcuts (?)" onClick={() => setHelp(true)} className="max-md:hidden">
+                <Keyboard className="size-3.5" />
+              </HudButton>
+              <HudButton title="Fullscreen (F)" onClick={toggleFull} className="max-sm:hidden">
                 {full ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+              </HudButton>
+              <HudButton title="Mission log" onClick={() => setLogOpen((v) => !v)} className="lg:hidden">
+                <ScrollText className="size-3.5" />
               </HudButton>
             </Glass>
           </div>
         </div>
       )}
 
-      {s.prod.ended && <Summary s={s} onRestart={restart} />}
+      {help && <Help onClose={() => setHelp(false)} />}
+      {s.prod.ended && hud && <Summary s={s} onRestart={restart} best={records[env]} />}
     </div>
   );
 }

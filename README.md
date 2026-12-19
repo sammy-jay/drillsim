@@ -11,6 +11,7 @@ Interactive drilling-engineering simulations and design tools built with Next.js
 | `/dashboard` | Dashboard | Module overview shown after signing in |
 | `/account`, `/billing` | Account & billing | Profile, password, sign out everywhere; Pro checkout and billing management |
 | `/learn` | Learning Center | 8 learning paths, 23 courses and 94 illustrated lessons — from the oil & gas value chain to killing a well — with worked examples, inline checks, lesson quizzes (incl. calculations), course exams, a 139-term glossary, spaced-repetition flashcards, XP levels, badges and printable path certificates. Progress is saved to the signed-in account |
+| `/field` | Field Life 3D | A live 3D campaign from seismic survey to the end of production, onshore (land rig + EPF), on the shelf (jack-up + FPSO) or in deepwater (semi-sub + subsea tree + FPSO). Mud log with d-exponent and gas, kill sheet, MSE, lag and flow-out readouts, IPR/VLP nodal chart, live process flow diagram with flaring and CO₂. Procedural sound, weather with waiting-on-weather downtime, draggable and minimisable panels, photo mode and screenshots. Campaigns auto-save to the account and can be resumed |
 | `/simulator` | Live Rig Simulator | Real-time drilling with WOB/RPM/flow/MW controls, Bourgoyne-Young ROP, bit wear, auto connections, lag-tracked gas, kicks, losses, shut-in and an automated Wait & Weight kill, d-exponent mud log, three scenarios |
 | `/well-control` | Well Control & Kill Sheet | KMW, ICP/FCP, MAASP, influx type, step-down schedule, single-bubble Boyle's-law kill simulation comparing Wait & Weight vs Driller's |
 | `/hydraulics` | Drilling Hydraulics | API RP 13D power-law losses, bit hydraulics (TFA, HSI, jet velocity, impact), ECD, flow sweep, nozzle optimization |
@@ -50,6 +51,7 @@ src/
     charts/            XYChart (crosshair, table view, depth mode), Gauge, Heatmap, Trajectory3D
     modules/           one client component per engineering module
     sim/               live simulator UI, store and formation column
+    field/             Field Life HUD and panels; engine/ holds the three.js world, rigs, facilities, traffic and the Web Audio soundscape
     shell/             sidebar, mobile nav, theme toggle
     ui/                panels, fields, stats, tables
   lib/
@@ -58,6 +60,7 @@ src/
     calc/              pure engineering calculations (hydraulics, well control, casing, …)
     learn/             curriculum content (content/*.ts), catalog, glossary and progress model
     sim/               rig simulator engine and scenarios
+    field/             Field Life campaign model (geology, tasks, drilling and production physics) and its save format
 ```
 
 The calculation libraries in `src/lib/calc` are framework-free TypeScript and can be reused or tested on their own.
@@ -74,7 +77,7 @@ Copy `.env.example` to `.env.local` and fill it in. Every variable is described 
 
 **Saved progress.** The app still works from browser storage, so it is instant and works offline. `UserDataSync` copies that data to and from the account (`/api/user-data`). It covers:
 - lesson progress, quiz and exam scores, and flashcards (merged across devices, so nothing is lost)
-- saved drilling reports and Well Plotter data (the latest change wins)
+- saved drilling reports, Well Plotter data and the Field Life campaign with personal bests (the latest change wins)
 
 If someone else signs in on the same browser, the previous account's local data is cleared first.
 

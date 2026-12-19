@@ -8,6 +8,7 @@
  */
 
 export type Env = "onshore" | "shallow" | "deep";
+export type Weather = "clear" | "rain" | "storm";
 export type StageId = "survey" | "plan" | "rigup" | "drill" | "evaluate" | "complete" | "produce";
 export type ViewId = "overview" | "survey" | "rig" | "section" | "facility" | "subsea";
 
@@ -730,6 +731,42 @@ export type DrillState = {
   bits: number;
   flags: Record<string, boolean>;
   avgRop: number;
+  /** Background gas in the returns, units (mud-logger total gas). */
+  gas: number;
+  /** Pit gain (+) or loss (−) rate, bbl/h. */
+  gainRate: number;
+  /** Flow-out paddle, % of flow in. */
+  flowOut: number;
+  /** Corrected d-exponent. */
+  dxc: number;
+  /** Mechanical specific energy, ksi. */
+  mse: number;
+  /** Mud log samples every LOG_STEP ft. */
+  trace: TraceSample[];
+  /** Kill sheet, computed when the well is shut in. */
+  kill: KillSheet | null;
+};
+
+export type TraceSample = { d: number; rop: number; dxc: number; gas: number; mw: number };
+
+export type KillSheet = {
+  tvd: number;
+  sidpp: number;
+  sicp: number;
+  pitGain: number;
+  omw: number;
+  kmw: number;
+  /** Slow circulating rate pressure, psi. */
+  scr: number;
+  icp: number;
+  fcp: number;
+  /** Strokes surface to bit. */
+  strokes: number;
+  /** Influx gradient from the shut-in pressures, psi/ft. */
+  influxGrad: number;
+  influxType: string;
+  /** Maximum allowable annular surface pressure at the shoe, psi. */
+  maasp: number;
 };
 
 export type ProdSample = { d: number; o: number; w: number; p: number };
@@ -764,9 +801,20 @@ export type ProdState = {
   ended: boolean;
   price: number;
   flags: Record<string, boolean>;
+  /** Tubing head pressure, psi. */
+  thp: number;
+  /** Gas burnt as fuel and flared, MMscf/d. */
+  fuel: number;
+  flared: number;
+  /** Cumulative CO2 from fuel and flare, tonnes. */
+  co2: number;
+  revenueDay: number;
+  opexDay: number;
+  cumOpex: number;
 };
 
-export type FieldEvent = { id: number; at: string; kind: "info" | "good" | "warn" | "alarm"; text: string };
+export type EventTag = "discovery" | "first-oil" | "payback" | "td" | "million" | "stage" | "spud" | "kick" | "incident" | "offload" | "dead" | "end" | "weather";
+export type FieldEvent = { id: number; at: string; kind: "info" | "good" | "warn" | "alarm"; text: string; t?: number; tag?: EventTag };
 
 export type FieldState = {
   env: Env;
@@ -779,6 +827,8 @@ export type FieldState = {
   npt: number;
   speed: 1 | 4 | 16;
   paused: boolean;
+  /** Simulated weather. `left` is real seconds until it clears; `wow` is days lost waiting on weather this spell. */
+  weather: { kind: Weather; left: number; wow: number };
   drill: DrillState;
   prod: ProdState;
   events: FieldEvent[];
@@ -789,6 +839,7 @@ export type FieldState = {
 };
 
 const DRILL_HOURS_PER_SEC = 0.3;
+export const LOG_STEP = 30;
 const PROD_DAYS_PER_SEC = 2.5;
 export const PIT_BASE = 600;
 
@@ -823,6 +874,13 @@ export function initialDrill(): DrillState {
     bits: 1,
     flags: {},
     avgRop: 0,
+    gas: 0,
+    gainRate: 0,
+    flowOut: 0,
+    dxc: 0,
+    mse: 0,
+    trace: [],
+    kill: null,
   };
 }
 
@@ -862,6 +920,13 @@ function initialProd(env: Env): ProdState {
     ended: false,
     price: 75,
     flags: {},
+    thp: 0,
+    fuel: 0,
+    flared: 0,
+    co2: 0,
+    revenueDay: 0,
+    opexDay: 0,
+    cumOpex: 0,
   };
 }
 
@@ -877,6 +942,7 @@ export function initialState(env: Env): FieldState {
     npt: 0,
     speed: 1,
     paused: false,
+    weather: { kind: "clear", left: 0, wow: 0 },
     drill: initialDrill(),
     prod: initialProd(env),
     events: [],
@@ -923,14 +989,84 @@ function fmtAt(s: FieldState) {
   return `Day ${Math.floor(s.day)}`;
 }
 
-export function pushEvent(s: FieldState, kind: FieldEvent["kind"], text: string) {
-  s.events.unshift({ id: ++eventId, at: fmtAt(s), kind, text });
+/** After loading a saved campaign, continue event ids above the stored ones. */
+export function restoreEventIds(events: FieldEvent[]) {
+  for (const e of events) if (e.id > eventId) eventId = e.id;
+}
+
+export function pushEvent(s: FieldState, kind: FieldEvent["kind"], text: string, tag?: EventTag) {
+  s.events.unshift({ id: ++eventId, at: fmtAt(s), kind, text, t: s.clock, ...(tag ? { tag } : {}) });
   if (s.events.length > 40) s.events.length = 40;
 }
 
 function setView(s: FieldState, id: ViewId | undefined) {
   if (!id) return;
   s.view = { id, n: s.view.n + 1 };
+}
+
+/** Annular capacity around the BHA, bbl/ft. */
+export function annCap(hole: number, od = 6.5) {
+  return (hole * hole - od * od) / 1029.4;
+}
+/** Drill-pipe capacity (5" 19.5 lb/ft), bbl/ft. */
+export const DP_CAP = 0.01776;
+/** Triplex pump output at 95% efficiency, gal/stroke (two 6" × 12" pumps share the flow). */
+export const PUMP_GPS = 4.2;
+
+/** Influx fluid from the formation that kicked: water from the aquifer, gas from the reservoir crest. */
+export function influxFluid(depth: number): { grad: number; name: string } {
+  const f = formationAt(depth);
+  if (f.id === "aquifer") return { grad: 0.45, name: "salt water" };
+  if (f.id === "reservoir" && depth < RESERVOIR.goc) return { grad: 0.11, name: "gas" };
+  if (f.id === "reservoir" && depth < RESERVOIR.owc) return { grad: 0.3, name: "oil with gas" };
+  return { grad: 0.45, name: "formation water" };
+}
+
+/** Stand-pipe pressure for a flow rate, psi. */
+export function sppAt(s: FieldState, flow: number, mw = s.drill.mw) {
+  const d = s.drill;
+  const sec = SECTIONS[d.section];
+  if (flow <= 0) return 0;
+  return Math.pow(flow / 1000, 1.85) * 3200 * Math.pow(mw / 10, 0.8) * (0.6 + (0.4 * d.depth) / 9000) * Math.pow(12.25 / sec.hole, 0.8);
+}
+
+function shutInPressures(s: FieldState) {
+  const d = s.drill;
+  const env = ENVS[s.env];
+  const tvd = d.depth + env.waterDepthFt;
+  d.sidpp = Math.max(0, (ppAt(d.depth) - d.mw) * 0.052 * tvd);
+  const h = d.influx / annCap(SECTIONS[d.section].hole);
+  d.sicp = d.sidpp + Math.max(0, h) * (d.mw * 0.052 - influxFluid(d.depth).grad);
+}
+
+/** Wait & Weight kill sheet from the shut-in readings. */
+export function killSheet(s: FieldState): KillSheet {
+  const d = s.drill;
+  const env = ENVS[s.env];
+  const sec = SECTIONS[d.section];
+  const tvd = d.depth + env.waterDepthFt;
+  const kmw = Math.ceil((d.mw + d.sidpp / (0.052 * tvd) + 0.05) * 10) / 10;
+  const scrFlow = sec.flowRange[0] / 2;
+  const scr = sppAt(s, scrFlow);
+  const h = Math.max(1, d.influx / annCap(sec.hole));
+  const influxGrad = d.mw * 0.052 - (d.sicp - d.sidpp) / h;
+  const influxType = influxGrad < 0.25 ? "gas" : influxGrad < 0.38 ? "oil / gas mix" : "water";
+  const shoe = shoeDepth(d) || 120;
+  return {
+    tvd,
+    sidpp: d.sidpp,
+    sicp: d.sicp,
+    pitGain: d.influx,
+    omw: d.mw,
+    kmw,
+    scr,
+    icp: scr + d.sidpp,
+    fcp: (scr * kmw) / d.mw,
+    strokes: Math.round(((d.depth + env.rkbFt) * DP_CAP * 42) / PUMP_GPS),
+    influxGrad,
+    influxType,
+    maasp: Math.max(0, (weakPoint(d) - d.mw) * 0.052 * (shoe + env.waterDepthFt)),
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1011,7 +1147,7 @@ function finishTask(s: FieldState) {
       pushEvent(s, "good", "Processing done. A domed structure appears below 8,000 ft.");
       break;
     case "interpret":
-      pushEvent(s, "good", `Four-way dip closure mapped. Prospect volume: ${fmtMM(env.stoiip)} stb oil in place in the well's drainage area.`);
+      pushEvent(s, "good", `Four-way dip closure mapped. Prospect volume: ${fmtMM(env.stoiip)} stb oil in place in the well's drainage area.`, "stage");
       break;
     case "permits":
       pushEvent(s, "good", "AFE approved. The well is a go.");
@@ -1024,15 +1160,21 @@ function finishTask(s: FieldState) {
     case "shutin": {
       d.status = "shut-in";
       d.flow = 0;
-      const tvd = d.depth + env.waterDepthFt;
-      d.sidpp = Math.max(0, (ppAt(d.depth) - d.mw) * 0.052 * tvd);
-      d.sicp = d.sidpp + d.influx * 9;
-      pushEvent(s, "warn", `Well shut in. SIDPP ${Math.round(d.sidpp)} psi, SICP ${Math.round(d.sicp)} psi, pit gain ${d.influx.toFixed(1)} bbl.`);
+      shutInPressures(s);
+      d.kill = killSheet(s);
+      d.gainRate = 0;
+      pushEvent(
+        s,
+        "warn",
+        `Well shut in. SIDPP ${Math.round(d.sidpp)} psi, SICP ${Math.round(d.sicp)} psi, pit gain ${d.influx.toFixed(1)} bbl. Kill mud ${d.kill.kmw.toFixed(1)} ppg.`,
+      );
       break;
     }
     case "kill": {
-      const kmw = Math.ceil((ppAt(d.depth) + 0.3) * 10) / 10;
+      const kmw = d.kill?.kmw ?? Math.ceil((ppAt(d.depth) + 0.3) * 10) / 10;
       d.mw = Math.max(d.mw, kmw);
+      d.kill = null;
+      d.gainRate = 0;
       d.mwTarget = d.mw;
       d.pit = PIT_BASE;
       d.influx = 0;
@@ -1067,7 +1209,7 @@ function finishTask(s: FieldState) {
       pushEvent(s, "good", "Logs recorded from TD to the intermediate shoe.");
       break;
     case "petro":
-      pushEvent(s, "good", `Discovery! ${RESERVOIR.owc - RESERVOIR.goc} ft of oil pay below a ${RESERVOIR.goc - RESERVOIR.top} ft gas cap. Porosity 24%, water saturation 22%.`);
+      pushEvent(s, "good", `Discovery! ${RESERVOIR.owc - RESERVOIR.goc} ft of oil pay below a ${RESERVOIR.goc - RESERVOIR.top} ft gas cap. Porosity 24%, water saturation 22%.`, "discovery");
       break;
     case "test": {
       const q = testRate(s);
@@ -1085,7 +1227,7 @@ function finishTask(s: FieldState) {
       p.online = true;
       p.capex = s.cost;
       p.cash = -s.cost;
-      pushEvent(s, "good", `${env.facilityName} commissioned. Opening the choke: first oil!`);
+      pushEvent(s, "good", `${env.facilityName} commissioned. Opening the choke: first oil!`, "first-oil");
       break;
     }
     case "esp":
@@ -1110,7 +1252,7 @@ function finishTask(s: FieldState) {
           pushEvent(s, "good", `${SECTIONS[i].casing} casing cemented at ${SECTIONS[i].to.toLocaleString("en-US")} ft. Next: ${next.holeLabel} ${next.name.toLowerCase()} hole.`);
         } else {
           d.status = "done";
-          pushEvent(s, "good", `Well at TD and cased. ${d.kicks} kick${d.kicks === 1 ? "" : "s"}, ${s.npt.toFixed(1)} days of non-productive time.`);
+          pushEvent(s, "good", `Well at TD and cased. ${d.kicks} kick${d.kicks === 1 ? "" : "s"}, ${s.npt.toFixed(1)} days of non-productive time.`, "td");
         }
       }
   }
@@ -1131,10 +1273,11 @@ export function advanceStage(s: FieldState) {
     produce: "facility",
   };
   setView(s, views[s.stage]);
+  if (s.stage !== "drill") pushEvent(s, "info", `Phase ${i + 2}: ${STAGES[i + 1].title}.`, "stage");
   if (s.stage === "drill") {
     const d = s.drill;
     d.flow = SECTIONS[0].flowRange[0];
-    pushEvent(s, "info", `Spud! ${SECTIONS[0].holeLabel} hole. Set WOB and RPM, then drill ahead.`);
+    pushEvent(s, "info", `Spud! ${SECTIONS[0].holeLabel} hole. Set WOB and RPM, then drill ahead.`, "spud");
   }
   return true;
 }
@@ -1160,7 +1303,6 @@ function stepDrill(s: FieldState, h: number) {
   const sec = SECTIONS[d.section];
   const f = formationAt(d.depth);
   const pp = ppAt(d.depth);
-  const tvd = d.depth + env.waterDepthFt;
 
   // Mud weight drifts toward target: weighting up takes time.
   const rate = d.mwTarget > d.mw ? 0.5 : 0.9;
@@ -1170,7 +1312,7 @@ function stepDrill(s: FieldState, h: number) {
   const v = pumping / (sec.hole * sec.hole * 2.45);
   const apl = 0.07 * Math.pow(Math.max(0, v), 1.5) * Math.pow(Math.max(d.depth, 200) / 5000, 0.9);
   d.ecd = d.mw + apl;
-  d.spp = pumping > 0 ? Math.pow(pumping / 1000, 1.85) * 3200 * Math.pow(d.mw / 10, 0.8) * (0.6 + (0.4 * d.depth) / 9000) * Math.pow(12.25 / sec.hole, 0.8) : 0;
+  d.spp = sppAt(s, pumping);
 
   const onBottom = d.status === "drilling";
   if (onBottom) {
@@ -1227,29 +1369,31 @@ function stepDrill(s: FieldState, h: number) {
     s.speed = 1;
   }
 
+  let gain = 0;
   // Kick: permeable rock with pressure above the bottom-hole pressure.
   const bhpEmw = d.status === "shut-in" ? Infinity : pumping > 50 ? d.ecd : d.mw;
   const under = pp - bhpEmw;
   if (f.permeable && under > 0 && d.status !== "shut-in") {
     const q = 34 * under * (f.id === "reservoir" ? 2.5 : 1);
+    gain += q;
     d.influx += q * h;
     d.pit += q * h;
     if (!d.kick && d.influx > 3) {
       d.kick = true;
       d.kicks++;
       d.status = d.status === "drilling" ? "off-bottom" : d.status;
-      pushEvent(s, "alarm", `KICK! Pit gain ${d.influx.toFixed(1)} bbl and flow out rising in the ${f.name.toLowerCase()}. Shut the well in!`);
+      pushEvent(s, "alarm", `KICK! Pit gain ${d.influx.toFixed(1)} bbl and flow out rising in the ${f.name.toLowerCase()}. Shut the well in!`, "kick");
       s.speed = 1;
     }
     if (d.influx > 60) {
       d.incidents++;
       d.status = "shut-in";
-      d.sidpp = Math.max(0, (pp - d.mw) * 0.052 * tvd);
-      d.sicp = d.sidpp + d.influx * 9;
+      shutInPressures(s);
       s.npt += 2;
       s.day += 2;
       s.cost += env.dayRate * 2 + 1_500_000;
-      pushEvent(s, "alarm", "Well control incident: gas at surface. The BOP was closed by the emergency system. 2 days and $1.5 M lost. Kill the well.");
+      d.kill = killSheet(s);
+      pushEvent(s, "alarm", "Well control incident: gas at surface. The BOP was closed by the emergency system. 2 days and $1.5 M lost. Kill the well.", "incident");
     }
   }
 
@@ -1257,6 +1401,7 @@ function stepDrill(s: FieldState, h: number) {
   const weak = weakPoint(d);
   if (pumping > 0 && d.ecd > weak && d.status !== "shut-in") {
     d.lossRate = 90 * (d.ecd - weak);
+    gain -= d.lossRate;
     d.pit -= d.lossRate * h;
     if (!d.losing) {
       d.losing = true;
@@ -1271,6 +1416,26 @@ function stepDrill(s: FieldState, h: number) {
     }
   }
   d.pit = Math.max(120, d.pit);
+  if (d.status !== "shut-in") d.gainRate = d.gainRate + (gain - d.gainRate) * Math.min(1, h * 6);
+  d.flowOut = pumping > 0 ? Math.max(0, 100 + (d.gainRate * 42 * 100) / (pumping * 60)) : d.kick && d.status !== "shut-in" ? 12 : 0;
+
+  // Mud logging: total gas rises as overbalance shrinks and in hydrocarbon-bearing rock.
+  const gasBase = f.id === "reservoir" ? (d.depth < RESERVOIR.owc ? 120 : 15) : f.id === "seal" ? 8 : f.lith === "shale" ? 3 : 1.5;
+  const gasTarget = pumping > 0 ? gasBase * (onBottom ? 1 : 0.35) * (1 + Math.max(0, 0.6 - (d.mw - pp)) * 4) + (d.kick ? 300 : 0) : d.gas;
+  d.gas += (gasTarget - d.gas) * Math.min(1, h * 3);
+
+  // d-exponent (normalised drillability) and mechanical specific energy.
+  if (onBottom && d.rop > 0.5 && d.rpm > 0 && d.wob > 0) {
+    const dexp = Math.log10(d.rop / (60 * d.rpm)) / Math.log10((12 * d.wob * 1000) / (1e6 * sec.hole));
+    d.dxc = Math.max(0, dexp * (8.9 / Math.max(8.5, d.ecd)));
+    const area = (Math.PI * sec.hole * sec.hole) / 4;
+    const tq = (2 + d.wob * sec.hole * 0.012 + d.depth * 0.0009) * 1000;
+    d.mse = ((d.wob * 1000) / area + (120 * Math.PI * d.rpm * tq) / (area * d.rop)) / 1000;
+  }
+  const lastT = d.trace[d.trace.length - 1];
+  if (onBottom && (!lastT || d.depth - lastT.d >= LOG_STEP)) {
+    d.trace.push({ d: Math.round(d.depth), rop: Math.round(d.rop * 10) / 10, dxc: Math.round(d.dxc * 1000) / 1000, gas: Math.round(d.gas * 10) / 10, mw: Math.round(d.mw * 100) / 100 });
+  }
 
   // Loads.
   const bf = 1 - d.mw / 65.5;
@@ -1303,6 +1468,17 @@ export function testRate(s: FieldState) {
   return vogel((ENVS[s.env].pi * pr) / 1.8, pr * 0.78, pr) * 0.98;
 }
 
+/** Lowest flowing bottom-hole pressure the well can reach: tubing head + fluid column, or the ESP intake. */
+export function liftOf(s: FieldState) {
+  const p = s.prod;
+  const tvd = RESERVOIR.perfTop + ENVS[s.env].waterDepthFt;
+  const grad = 0.29 + 0.15 * p.wc - Math.min(0.06, (p.gor - 650) / 20000);
+  const pwh = s.env === "onshore" ? 220 : s.env === "shallow" ? 320 : 650;
+  return { grad, pwh, tvd, floor: p.esp ? 750 : pwh + grad * tvd, qmax: (p.pi * p.pr) / 1.8 };
+}
+
+export { vogel };
+
 function stepProd(s: FieldState, days: number) {
   const p = s.prod;
   const env = ENVS[s.env];
@@ -1318,9 +1494,7 @@ function stepProd(s: FieldState, days: number) {
   p.gor = p.pr >= pb ? 650 : 650 + (pb - p.pr) * 1.7;
 
   // Flowing bottom-hole pressure: wellhead + fluid column, or the ESP's intake pressure.
-  const grad = 0.29 + 0.15 * p.wc - Math.min(0.06, (p.gor - 650) / 20000);
-  const pwh = s.env === "onshore" ? 220 : s.env === "shallow" ? 320 : 650;
-  const pwfMin = p.esp ? 750 : pwh + grad * tvd;
+  const { grad, pwh, floor: pwfMin } = liftOf(s);
   const choke = p.choke / 100;
   p.dead = !p.esp && p.pr <= pwfMin + 40;
   let liquid = 0;
@@ -1348,10 +1522,18 @@ function stepProd(s: FieldState, days: number) {
   p.cumWater += water * days;
   p.cumGas += p.gas * days;
   p.peak = Math.max(p.peak, oil);
-  p.cash += oil * days * (p.price - env.opexPerBbl) - (p.esp ? 2500 * days : 0);
+  p.revenueDay = oil * p.price;
+  p.opexDay = oil * env.opexPerBbl + (p.esp ? 2500 : 0) + (water * 0.6);
+  p.cumOpex += p.opexDay * days;
+  p.cash += (p.revenueDay - p.opexDay) * days;
+  p.thp = p.dead || choke <= 0 ? (p.dead ? 0 : Math.max(0, p.pr - grad * tvd)) : Math.max(60, pwh * (0.55 + 0.9 * (1 - choke)) * Math.min(1.4, liquid / 4000 + 0.6));
+  // Onshore EPF has no gas export: what the generators don't burn is flared. FPSOs reinject most of it.
+  p.fuel = Math.min(p.gas, s.env === "onshore" ? 0.8 : 3.5);
+  p.flared = s.env === "onshore" ? Math.max(0, p.gas - p.fuel) : Math.max(0, p.gas - p.fuel) * 0.04;
+  p.co2 += (p.fuel + p.flared) * 54 * days;
 
   // Storage and offloading.
-  if (p.offload > 0) {
+  if (p.offload > 0 && !(s.weather.kind === "storm" && s.env !== "onshore")) {
     p.offload += days / (s.env === "onshore" ? 1.2 : 3);
     p.tank = Math.max(0, p.tank - env.storageBbl * 0.8 * (days / (s.env === "onshore" ? 1.2 : 3)));
     if (p.offload >= 1) {
@@ -1362,7 +1544,7 @@ function stepProd(s: FieldState, days: number) {
   p.tank = Math.min(env.storageBbl, p.tank + oil * days);
   if (p.offload === 0 && p.tank > env.storageBbl * 0.9) {
     p.offload = 0.0001;
-    pushEvent(s, "info", `${env.offload} offloading ${fmtK(env.storageBbl * 0.8)} bbl of crude.`);
+    pushEvent(s, "info", `${env.offload} offloading ${fmtK(env.storageBbl * 0.8)} bbl of crude.`, "offload");
   }
 
   const last = p.history[p.history.length - 1];
@@ -1380,15 +1562,15 @@ function stepProd(s: FieldState, days: number) {
   }
   if (!m.mm && p.cumOil > 1e6) {
     m.mm = true;
-    pushEvent(s, "good", "1 million barrels produced!");
+    pushEvent(s, "good", "1 million barrels produced!", "million");
   }
   if (p.paybackDay === null && p.cash >= 0) {
     p.paybackDay = p.day;
-    pushEvent(s, "good", `Payback! The field has repaid every dollar spent after ${Math.round(p.day)} days of production.`);
+    pushEvent(s, "good", `Payback! The field has repaid every dollar spent after ${Math.round(p.day)} days of production.`, "payback");
   }
   if (p.dead && !m.dead) {
     m.dead = true;
-    pushEvent(s, "alarm", "The well has died: the fluid column is heavier than the reservoir can lift. Install an ESP.");
+    pushEvent(s, "alarm", "The well has died: the fluid column is heavier than the reservoir can lift. Install an ESP.", "dead");
     s.speed = 1;
   }
   if (p.constrained && !m.cap) {
@@ -1399,7 +1581,7 @@ function stepProd(s: FieldState, days: number) {
   if (p.day > 400 && ((oil < econLimit && !p.dead) || p.day > 9000 || (p.dead && p.espInstalled))) {
     p.ended = true;
     p.online = false;
-    pushEvent(s, "good", `Economic limit reached after ${(p.day / 365).toFixed(1)} years. Ultimate recovery ${fmtMM(p.cumOil)} bbl.`);
+    pushEvent(s, "good", `Economic limit reached after ${(p.day / 365).toFixed(1)} years. Ultimate recovery ${fmtMM(p.cumOil)} bbl.`, "end");
   }
 }
 
@@ -1407,10 +1589,66 @@ function stepProd(s: FieldState, days: number) {
 /* Clock                                                               */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Weather                                                             */
+/* ------------------------------------------------------------------ */
+
+/** Operations that stop in a storm: vessel and rig moves, heavy lifts and subsea work. */
+const MARINE = new Set(["acquire", "tow", "legs", "hull", "cantilever", "moor", "ballast", "riser", "rigdown", "tree", "commission"]);
+const LIFTS = new Set(["movein", "mast", "rigdown"]);
+
+/** True when the current operation is waiting on weather. */
+export function weatherHolds(s: FieldState) {
+  if (s.weather.kind !== "storm" || !s.task) return false;
+  return s.env === "onshore" ? LIFTS.has(s.task.id) : MARINE.has(s.task.id);
+}
+
+function stepWeather(s: FieldState, realDt: number) {
+  const w = s.weather;
+  if (w.left > 0) {
+    w.left -= realDt;
+    if (w.left <= 0) {
+      if (w.kind === "storm")
+        pushEvent(s, "good", w.wow > 0.01 ? `Weather window. Operations resume after ${Math.round(w.wow * 24)} h waiting on weather.` : "The storm has passed.");
+      w.kind = "clear";
+      w.left = 0;
+      w.wow = 0;
+    }
+    return;
+  }
+  if (s.clock < 25 || s.prod.ended) return;
+  const offshore = s.env !== "onshore";
+  if (Math.random() < realDt / (offshore ? 75 : 160)) {
+    w.kind = "storm";
+    w.left = 14 + Math.random() * 12;
+    pushEvent(
+      s,
+      "warn",
+      offshore
+        ? "Storm warning: 40-knot winds and 5 m seas. Vessel moves, jacking, anchor handling and subsea work stop until it passes."
+        : "Thunderstorm over the location: crane lifts and rig moves stop until the lightning passes.",
+      "weather",
+    );
+  } else if (Math.random() < realDt / 150) {
+    w.kind = "rain";
+    w.left = 15 + Math.random() * 15;
+  }
+}
+
 export function advance(s: FieldState, realDt: number) {
   if (!s.started || s.paused || !(realDt > 0)) return;
   const k = realDt * s.speed;
   s.clock += realDt;
+  stepWeather(s, realDt);
+  if (s.task && weatherHolds(s)) {
+    // Waiting on weather: the clock and the day rate keep running.
+    const days = k * 0.08;
+    s.day += days;
+    s.npt += days;
+    s.weather.wow += days;
+    if (TASK[s.task.id].rig || s.env !== "onshore") s.cost += ENVS[s.env].dayRate * days;
+    return;
+  }
   if (s.task) {
     s.task.t += s.task.id === "shutin" ? realDt : Math.min(k, realDt * 4);
     if (s.task.t >= s.task.dur) finishTask(s);
@@ -1418,6 +1656,42 @@ export function advance(s: FieldState, realDt: number) {
   }
   if (s.stage === "drill") stepDrill(s, k * DRILL_HOURS_PER_SEC);
   else if (s.stage === "produce" && s.prod.online) stepProd(s, k * PROD_DAYS_PER_SEC);
+}
+
+/* ------------------------------------------------------------------ */
+/* Coaching                                                            */
+/* ------------------------------------------------------------------ */
+
+/** A short hint for what a good crew would be watching right now. */
+export function tipOf(s: FieldState): string | null {
+  const d = s.drill;
+  if (s.stage === "drill") {
+    if (d.status === "done") return null;
+    const sec = SECTIONS[d.section];
+    const f = formationAt(d.depth);
+    const pp = ppAt(d.depth);
+    if (d.status === "shut-in") return "Read SIDPP once it stabilises: kill mud weight = MW + SIDPP ÷ (0.052 × TVD). Hold casing pressure below MAASP.";
+    if (d.status === "stuck") return "Pack-offs come from poor hole cleaning. After freeing the pipe keep the annular velocity above the minimum.";
+    if (d.flow < sec.minFlow) return `Flow is below the ${sec.minFlow} gpm needed to lift cuttings in ${sec.holeLabel} hole. The cuttings bed will build.`;
+    if (f.id === "seal" || (d.depth > 6900 && d.depth < RESERVOIR.top))
+      return d.mw < pp + 0.3
+        ? "Transition zone: a falling d-exponent, rising background gas and a drilling break mean pore pressure is climbing. Weight up ahead of it."
+        : "Overbalance is good. Watch the d-exponent trend on the mud log for any reversal.";
+    if (d.depth > SECTIONS[1].to && d.mw < 11.4) return "The reservoir is overpressured (≈11.3 ppg). Get the mud weight up before you drill into it.";
+    if (d.bitWear > 0.6) return "Worn bit: ROP is falling while MSE climbs. Compare the trip time to the time lost drilling slowly.";
+    if (d.ecd > weakPoint(d) - 0.25) return "ECD is close to the shoe strength. Lower the flow or mud weight before you break the formation down.";
+    if (d.mse > 0 && d.mse > 3 * 30) return "High MSE: energy is going into friction, not rock. Try less WOB or more RPM.";
+    return "Push WOB and RPM for ROP, but keep flow above the cleaning minimum and the ECD inside the window.";
+  }
+  if (s.stage === "produce" && s.prod.online) {
+    const p = s.prod;
+    if (p.dead) return "Natural flow has stopped. Artificial lift (ESP) drops the flowing bottom-hole pressure so the well flows again.";
+    if (p.constrained) return "The facility is full. Opening the choke further only depletes the reservoir without selling more oil.";
+    if (p.wc > 0.5) return "High water cut: every barrel of water costs money to separate and dispose of. Watch the opex per day.";
+    if (p.choke > 80) return "A wide-open choke gives the highest rate today but drains pressure and pulls water in sooner.";
+    return "The nodal chart shows the operating point where the reservoir inflow (IPR) meets the tubing and choke (VLP).";
+  }
+  return null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1499,6 +1773,12 @@ export class FieldStore {
 
   reset(env: Env) {
     this.state = initialState(env);
+    this.emit();
+  }
+
+  /** Continue a saved campaign. */
+  load(state: FieldState) {
+    this.state = state;
     this.emit();
   }
 }
