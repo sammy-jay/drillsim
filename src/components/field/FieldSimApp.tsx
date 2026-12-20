@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
   Anchor,
@@ -37,6 +37,7 @@ import {
   ScanLine,
   ScrollText,
   Ship,
+  Settings2,
   Siren,
   Sparkles,
   Sun,
@@ -50,36 +51,47 @@ import {
 import {
   ENVS,
   PIT_BASE,
+  PLANS,
+  PLAN_LIST,
   PUMP_GPS,
   RESERVOIR,
   SECTIONS,
   STAGES,
   TASK,
-  TD,
   advanceStage,
   canStart,
+  drillTotals,
+  facilityOf,
   fmtK,
   fmtMM,
   fmtMoney,
   formationAt,
   grade,
   mdOf,
+  minFlowOf,
+  padOf,
   pick,
+  porePressure,
+  posAt,
   ppAt,
+  sectionEnd,
   setOnBottom,
   stageComplete,
   stageIndex,
-  stageTasks,
   startTask,
+  tasksFor,
   testRate,
   tipOf,
   weakPoint,
   weatherHolds,
+  wellName,
+  wellTD,
   FieldStore,
   type Env,
   type EventTag,
   type FieldEvent,
   type FieldState,
+  type PlanId,
 } from "@/lib/field/model";
 import {
   DEFAULT_UI,
@@ -101,6 +113,11 @@ import type { CameraId, World } from "./engine/World";
 import { FieldAudio, type Weather } from "./engine/audio";
 import { Glass, KillSheetView, LogPanel, MudLog, MudWindow, NodalChart, ProcessFlow, ProdChart, Readout, SeismicPanel } from "./hud";
 import { DragPanel, Section } from "./panels";
+import { HudButton, HudSlider, Tabs, type Act } from "./controls";
+import { GaugeCluster, RecorderChart, WellPath } from "./console";
+import { PadPlanner, PadWells, ProblemPanel, Trainer, problemOf } from "./operations";
+import { Recorder } from "./recorder";
+import { JAR_PERIOD, overbalanceOf, phaseOf, stringOps } from "@/lib/field/ops";
 
 const ENV_ICON: Record<Env, typeof Mountain> = { onshore: Mountain, shallow: Ship, deep: Anchor };
 
@@ -128,132 +145,13 @@ const SHORTCUTS: [string, string][] = [
   ["N", "Night shift"],
   ["W", "Weather: auto → clear → rain → storm"],
   ["C", "Cinematic orbit"],
+  ["G", "Graphics: auto → high → low"],
   ["M", "Mute sound"],
   ["H", "Photo mode (hide the HUD)"],
   ["P", "Save a screenshot"],
   ["F", "Fullscreen"],
   ["?", "This help"],
 ];
-
-type Act = (fn: (s: FieldState) => void) => void;
-
-/* ------------------------------------------------------------------ */
-/* Small controls                                                      */
-/* ------------------------------------------------------------------ */
-
-function HudButton({
-  children,
-  onClick,
-  active,
-  disabled,
-  title,
-  hint,
-  tone = "default",
-  className,
-}: {
-  children: ReactNode;
-  onClick?: () => void;
-  active?: boolean;
-  disabled?: boolean;
-  /** Accessible name and tooltip, for icon buttons. */
-  title?: string;
-  /** Tooltip only: the visible text stays the accessible name. */
-  hint?: string;
-  tone?: "default" | "accent" | "alarm" | "good";
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      title={title ?? hint}
-      aria-label={title}
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition select-none active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-35",
-        tone === "accent" && "bg-[#ff7a33] text-[#160a03] hover:bg-[#ff8c4d]",
-        tone === "alarm" && "animate-pulse bg-[#d03b3b] text-white hover:bg-[#e04848]",
-        tone === "good" && "bg-[#1f9d4d] text-white hover:bg-[#25b058]",
-        tone === "default" && (active ? "bg-white/18 text-white ring-1 ring-white/25" : "bg-white/[0.06] text-white/80 hover:bg-white/12 hover:text-white"),
-        className,
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-function HudSlider({
-  label,
-  value,
-  min,
-  max,
-  step,
-  unit,
-  onChange,
-  hint,
-  disabled,
-  marks,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  unit: string;
-  onChange: (v: number) => void;
-  hint?: ReactNode;
-  disabled?: boolean;
-  /** Shaded recommended band on the track. */
-  marks?: [number, number];
-}) {
-  return (
-    <label className={cn("block", disabled && "opacity-40")}>
-      <div className="flex items-baseline justify-between text-[11px]">
-        <span className="font-medium text-white/65">{label}</span>
-        <span className="font-mono font-semibold text-white tabular-nums">
-          {step < 1 ? value.toFixed(1) : Math.round(value)} <span className="text-white/45">{unit}</span>
-        </span>
-      </div>
-      <div className="relative mt-1">
-        {marks && (
-          <div
-            className="pointer-events-none absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-[#5fe08a]/25"
-            style={{ left: `${((marks[0] - min) / (max - min)) * 100}%`, width: `${((marks[1] - marks[0]) / (max - min)) * 100}%` }}
-          />
-        )}
-        <input
-          type="range"
-          min={min}
-          max={max}
-          step={step}
-          value={value}
-          disabled={disabled}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className="relative h-1.5 w-full cursor-pointer accent-[#ff7a33]"
-        />
-      </div>
-      {hint && <div className="mt-0.5 text-[10.5px] text-white/45">{hint}</div>}
-    </label>
-  );
-}
-
-function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: [T, string][] }) {
-  return (
-    <div className="flex gap-0.5 rounded-lg bg-white/[0.05] p-0.5">
-      {items.map(([id, label]) => (
-        <button
-          key={id}
-          type="button"
-          onClick={() => onChange(id)}
-          className={cn("flex-1 rounded-md px-2 py-1 text-[10.5px] font-semibold transition", value === id ? "bg-white/15 text-white" : "text-white/50 hover:text-white/80")}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /* Intro                                                               */
@@ -281,8 +179,8 @@ function Intro({
         <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-5xl">From first seismic shot to last barrel.</h1>
         <p className="mt-3 max-w-2xl text-[14px] leading-relaxed text-white/70 sm:text-[15px]">
           Run a whole oilfield campaign in a live 3D scene. Shoot the survey, map the trap and plan the well. Then mobilise the
-          rig, drill through overpressure, log the discovery, complete the well and bring it on stream through the production
-          facility. Every decision costs days and dollars. Turn the sound on.
+          rig, drill through overpressure, fish out what breaks and complete the well. Skid to the next slot and drill horizontals,
+          slants and injectors from the same cellar, then bring the pad on stream. Every decision costs days and dollars.
         </p>
 
         {saved && (
@@ -373,9 +271,9 @@ function Intro({
 /* Mission panel                                                       */
 /* ------------------------------------------------------------------ */
 
-function Mission({ s, act }: { s: FieldState; act: Act }) {
+function Mission({ s, act, onPreview }: { s: FieldState; act: Act; onPreview: (id: PlanId | null) => void }) {
   const stage = STAGES[stageIndex(s.stage)];
-  const tasks = stageTasks(s.stage, s.env);
+  const tasks = tasksFor(s);
   const next = tasks.find((t) => !s.done[t.id]);
   const running = s.task ? TASK[s.task.id] : null;
   const focus = running ?? next ?? null;
@@ -383,15 +281,33 @@ function Mission({ s, act }: { s: FieldState; act: Act }) {
   const nextStage = STAGES[stageIndex(s.stage) + 1];
   const drillTasks = s.stage === "drill";
   const tip = tipOf(s);
+  const problem = problemOf(s);
+  const plan = PLANS[s.drill.plan];
+  const choosing = s.stage === "complete" && canStart(s, "skid").ok;
+  const onWell = s.stage === "drill" || s.stage === "evaluate" || s.stage === "complete";
 
   return (
     <div className="pb-3">
       <div className="px-3">
         <div className="text-[18px] leading-tight font-semibold text-white">{stage.title}</div>
         <p className="mt-1 text-[12.5px] leading-snug text-white/65">{stage.summary}</p>
+        {onWell && (
+          <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-white/[0.05] px-2.5 py-1.5">
+            <span className="h-7 w-1 shrink-0 rounded-full" style={{ background: plan.color }} />
+            <div className="min-w-0 leading-tight">
+              <div className="text-[12.5px] font-semibold text-white">
+                {wellName(s.wells.length)} · {plan.name}
+              </div>
+              <div className="text-[11px] text-white/55">
+                Slot {plan.slot} · {plan.profile}
+                {s.drill.sidetracks.length > 0 && ` · sidetrack ${s.drill.sidetracks.length}`}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
       <div className="mt-3 px-3">
-        {!drillTasks && (
+        {!drillTasks && !choosing && (
           <ol className="space-y-1">
             {tasks.map((t, i) => {
               const isDone = Boolean(s.done[t.id]);
@@ -426,7 +342,9 @@ function Mission({ s, act }: { s: FieldState; act: Act }) {
         )}
         {drillTasks && <DrillPlan s={s} />}
 
-        {focus && (
+        {choosing && <PadPlanner s={s} act={act} onPreview={onPreview} />}
+
+        {focus && !(problem && running) && (
           <div className="mt-3 rounded-lg border border-white/10 bg-white/[0.03] p-3">
             <div className="text-[13px] font-semibold text-white">{pick(focus.title, s.env)}</div>
             <p className="mt-1 text-[12.5px] leading-relaxed text-white/72">{pick(focus.desc, s.env)}</p>
@@ -436,13 +354,13 @@ function Mission({ s, act }: { s: FieldState; act: Act }) {
                   <div className="h-full rounded-full bg-[#ff7a33] transition-[width] duration-100" style={{ width: `${Math.min(1, s.task.t / s.task.dur) * 100}%` }} />
                 </div>
                 <div className="mt-1 flex justify-between text-[11px] text-white/45">
-                  <span className={cn(weatherHolds(s) && "text-[#ffc14d]")}>{weatherHolds(s) ? "Waiting on weather…" : "In progress…"}</span>
+                  <span className={cn(weatherHolds(s) && "text-[#ffc14d]")}>{weatherHolds(s) ? "Waiting on weather…" : (phaseOf(s) ?? "In progress…")}</span>
                   <span className="font-mono">{Math.round(Math.min(1, s.task.t / s.task.dur) * 100)}%</span>
                 </div>
               </div>
             ) : (
               !focus.dynamic && (
-                <HudButton tone="accent" className="mt-3 w-full py-2" onClick={() => act((x) => startTask(x, focus.id))} disabled={!canStart(s, focus.id).ok}>
+                <HudButton tone={focus.id === "rigdown" && canStart(s, "skid").ok ? "default" : "accent"} className="mt-3 w-full py-2" onClick={() => act((x) => startTask(x, focus.id))} disabled={!canStart(s, focus.id).ok}>
                   {pick(focus.button, s.env)} <ArrowRight className="size-3.5" />
                 </HudButton>
               )
@@ -462,6 +380,7 @@ function Mission({ s, act }: { s: FieldState; act: Act }) {
             <span>{tip}</span>
           </div>
         )}
+        {drillTasks && s.drill.status !== "done" && <Trainer s={s} act={act} />}
       </div>
     </div>
   );
@@ -469,13 +388,15 @@ function Mission({ s, act }: { s: FieldState; act: Act }) {
 
 function DrillPlan({ s }: { s: FieldState }) {
   const d = s.drill;
+  const minFlow = minFlowOf(d);
   return (
     <div className="space-y-1">
       {SECTIONS.map((sec, i) => {
         const doneSec = d.casingSet > i;
         const cur = d.section === i && !doneSec;
-        const from = i === 0 ? 0 : SECTIONS[i - 1].to;
-        const prog = doneSec ? 1 : cur ? (d.depth - from) / (sec.to - from) : 0;
+        const from = i === 0 ? 0 : sectionEnd(d, i - 1);
+        const to = sectionEnd(d, i);
+        const prog = doneSec ? 1 : cur ? (d.depth - from) / (to - from) : 0;
         return (
           <div key={sec.id} className={cn("rounded-lg px-2 py-1.5", cur ? "bg-white/[0.07]" : "")}>
             <div className="flex items-center gap-2 text-[12.5px]">
@@ -483,14 +404,14 @@ function DrillPlan({ s }: { s: FieldState }) {
               <span className={cn(doneSec ? "text-white/60" : cur ? "text-white" : "text-white/40")}>
                 {sec.holeLabel} {sec.name} → {sec.casing}
               </span>
-              <span className="ml-auto font-mono text-[11px] text-white/45">{sec.to.toLocaleString("en-US")} ft</span>
+              <span className="ml-auto font-mono text-[11px] text-white/45">{Math.round(mdOf(s, to)).toLocaleString("en-US")} ft</span>
             </div>
             <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
               <div className="h-full rounded-full bg-[#ff7a33]" style={{ width: `${Math.max(0, Math.min(1, prog)) * 100}%` }} />
             </div>
             {cur && (
               <div className="mt-1 text-[11px] text-white/50">
-                Flow ≥ {sec.minFlow} gpm to clean the hole · plan MW {sec.mwRange[0]}–{sec.mwRange[1]} ppg
+                Flow ≥ {minFlow} gpm to clean the hole · plan MW {sec.mwRange[0]}–{sec.mwRange[1]} ppg
               </div>
             )}
           </div>
@@ -514,7 +435,7 @@ const INSTRUMENT_TITLE: Record<FieldState["stage"], string> = {
   produce: "Production",
 };
 
-function Instruments({ s, version, act }: { s: FieldState; version: number; act: Act }) {
+function Instruments({ s, version, act, recorder }: { s: FieldState; version: number; act: Act; recorder: Recorder }) {
   const env = ENVS[s.env];
   switch (s.stage) {
     case "survey":
@@ -550,11 +471,11 @@ function Instruments({ s, version, act }: { s: FieldState; version: number; act:
                         </tr>
                       </thead>
                       <tbody>
-                        {SECTIONS.map((sec) => (
+                        {SECTIONS.map((sec, i) => (
                           <tr key={sec.id} className="border-t border-white/8">
                             <td className="py-1 text-white/70">{sec.holeLabel}</td>
                             <td className="py-1 text-white">{sec.casing}</td>
-                            <td className="py-1 text-right font-mono text-white/70">{sec.to.toLocaleString("en-US")} ft</td>
+                            <td className="py-1 text-right font-mono text-white/70">{Math.round(mdOf(s, sectionEnd(s.drill, i))).toLocaleString("en-US")} ft</td>
                             <td className="py-1 text-right font-mono text-white/70">
                               {sec.mwRange[0]}–{sec.mwRange[1]}
                             </td>
@@ -563,7 +484,7 @@ function Instruments({ s, version, act }: { s: FieldState; version: number; act:
                       </tbody>
                     </table>
                     <div className="mt-2 grid grid-cols-3 gap-1.5">
-                      <Readout small label="Planned TD" value={(TD + env.rkbFt).toLocaleString("en-US")} unit="ft MD" />
+                      <Readout small label="Planned TD" value={(wellTD(s.drill) + env.rkbFt).toLocaleString("en-US")} unit="ft MD" />
                       <Readout small label="Max PP" value={ppAt(RESERVOIR.top).toFixed(1)} unit="ppg" />
                       <Readout small label="Dry-hole AFE" value={fmtMoney(env.dayRate * 38 + 6_000_000)} hint="Authority for Expenditure: approved budget to drill and abandon if the well is dry." />
                     </div>
@@ -571,6 +492,25 @@ function Instruments({ s, version, act }: { s: FieldState; version: number; act:
                 ) : (
                   <p className="text-[12px] text-white/55">The pore-pressure / fracture-gradient window and the casing seats appear once the well is designed.</p>
                 )}
+              </div>
+            </Section>
+          )}
+          {s.stage === "plan" && (
+            <Section title="Pad plan: four slots, one cellar">
+              <div className="px-3 pb-3">
+                <WellPath s={s} version={version} plans />
+                <ul className="mt-2 space-y-1">
+                  {PLAN_LIST.map((p) => (
+                    <li key={p.id} className="flex items-center gap-2 text-[11.5px]">
+                      <span className="h-3 w-1 shrink-0 rounded-full" style={{ background: p.color }} />
+                      <span className="text-white/85">
+                        Slot {p.slot} · {p.name}
+                      </span>
+                      <span className="ml-auto font-mono text-white/50">{Math.round(mdOf(s, p.shoes[2])).toLocaleString("en-US")} ft</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[11.5px] leading-snug text-white/55">The crest well goes first. If it finds oil, the rig can move along the cellar and drill the others.</p>
               </div>
             </Section>
           )}
@@ -584,7 +524,7 @@ function Instruments({ s, version, act }: { s: FieldState; version: number; act:
             <Readout label="Day rate" value={fmtMoney(env.dayRate)} />
             <Readout label="Water depth" value={env.waterDepthFt ? env.waterDepthFt.toLocaleString("en-US") : "0"} unit="ft" />
             <Readout label="RKB → mudline" value={env.rkbFt.toLocaleString("en-US")} unit="ft" hint="Rotary kelly bushing (the drill-floor datum) to the ground or seabed." />
-            <Readout label="Planned TD" value={(TD + env.rkbFt).toLocaleString("en-US")} unit="ft MD" />
+            <Readout label="Planned TD" value={(wellTD(s.drill) + env.rkbFt).toLocaleString("en-US")} unit="ft MD" />
             <Readout label="Target" value={`${RESERVOIR.top.toLocaleString("en-US")}`} unit="ft BML" />
             <Readout label="Hook capacity" value={s.env === "onshore" ? "750" : s.env === "shallow" ? "1,000" : "2,500"} unit="klb" />
             <Readout label="BOP rating" value={s.env === "deep" ? "15,000" : "10,000"} unit="psi" />
@@ -592,16 +532,17 @@ function Instruments({ s, version, act }: { s: FieldState; version: number; act:
         </Section>
       );
     case "drill":
-      return <DrillInstruments s={s} version={version} act={act} />;
+      return <DrillInstruments s={s} version={version} act={act} recorder={recorder} />;
     case "evaluate":
     case "complete":
       return (
         <>
-          <Section title="Wireline logs · 7,000 ft to TD" right={<Activity className="size-3.5 text-white/40" />}>
+          <Section title={`Wireline logs · ${Math.round(mdOf(s, sectionEnd(s.drill, 1))).toLocaleString("en-US")} ft to TD`} right={<Activity className="size-3.5 text-white/40" />}>
             <div className="px-3 pb-3">
               <LogPanel s={s} version={version} />
             </div>
           </Section>
+          <PadWells s={s} />
           <Section title="Reservoir">
             <div className="grid grid-cols-3 gap-1.5 px-3 pb-3">
               <Readout small label="Gas cap" value={s.done.petro ? `${RESERVOIR.goc - RESERVOIR.top}` : "—"} unit="ft" />
@@ -615,9 +556,9 @@ function Instruments({ s, version, act }: { s: FieldState; version: number; act:
               <Readout small label="API gravity" value={s.done.test ? "34°" : "—"} hint="Light crude. Higher API, lighter oil, higher price." />
               {s.stage === "complete" && (
                 <>
-                  <Readout small label="Perfs" value={s.done.perforate ? `${RESERVOIR.perfTop}–${RESERVOIR.perfBase}` : "—"} unit={s.done.perforate ? "ft" : undefined} />
-                  <Readout small label="Packer" value={s.done.tubing ? RESERVOIR.packer.toLocaleString("en-US") : "—"} unit={s.done.tubing ? "ft" : undefined} />
-                  <Readout small label="Well cost" value={fmtMoney(s.cost)} />
+                  <Readout small label="Perfs" value={s.done.perforate ? PLANS[s.drill.plan].perf.map((x) => (mdOf(s, x) / 1000).toFixed(1)).join("–") : "—"} unit={s.done.perforate ? "k ft" : undefined} />
+                  <Readout small label="Packer" value={s.done.tubing ? Math.round(mdOf(s, PLANS[s.drill.plan].packer)).toLocaleString("en-US") : "—"} unit={s.done.tubing ? "ft" : undefined} />
+                  <Readout small label="Well cost" value={fmtMoney(s.cost - s.wellStart.cost)} />
                 </>
               )}
             </div>
@@ -629,74 +570,50 @@ function Instruments({ s, version, act }: { s: FieldState; version: number; act:
   }
 }
 
-function DrillInstruments({ s, version, act }: { s: FieldState; version: number; act: Act }) {
-  const [chart, setChart] = useState<"window" | "log">("log");
+function DrillInstruments({ s, version, act, recorder }: { s: FieldState; version: number; act: Act; recorder: Recorder }) {
+  const [chart, setChart] = useState<"rec" | "path" | "log" | "window">("rec");
+  const [near, setNear] = useState(false);
   const d = s.drill;
   const env = ENVS[s.env];
   const sec = SECTIONS[d.section];
-  const f = formationAt(d.depth);
-  const pp = ppAt(d.depth);
+  const at = posAt(d, d.depth);
+  const f = formationAt(at.geo);
+  const pp = porePressure(d);
   const weak = weakPoint(d);
+  const minFlow = minFlowOf(d);
   const gain = d.pit - PIT_BASE;
   const busy = Boolean(s.task);
   const drilling = d.status === "drilling";
   const caseId = `case-${d.section}`;
   const canCase = canStart(s, caseId).ok;
-  const dyn = ["shutin", "kill", "lcm", "trip", "free"].filter((id) => canStart(s, id).ok);
+  const canTrip = canStart(s, "trip").ok;
   const done = d.status === "done";
-  const tvd = d.depth + env.waterDepthFt;
+  const tvd = at.tvd + env.waterDepthFt;
   const pumping = d.status === "shut-in" ? 0 : d.flow;
   const annArea = sec.hole * sec.hole - 25;
   const av = pumping > 0 ? (24.5 * pumping) / annArea : 0;
-  const lag = pumping > 0 ? (((d.depth + env.rkbFt) * annArea) / 1029.4 / (pumping / 42)) : 0;
+  const lag = pumping > 0 ? ((d.depth + env.rkbFt) * annArea) / 1029.4 / (pumping / 42) : 0;
   const spm = pumping / PUMP_GPS;
-  const overbal = (d.mw - pp) * 0.052 * tvd;
+  const overbal = overbalanceOf(s);
   const killing = s.task?.id === "kill";
+  const problem = problemOf(s);
   return (
     <>
-      <Section title={<span className="normal-case tracking-normal">{f.name}</span>} right={<span className="font-mono text-[10.5px] text-white/50">{d.status.replace("-", " ")}</span>}>
-        <div className="grid grid-cols-3 gap-1.5 px-3">
-          <Readout label="Depth" value={Math.round(mdOf(s)).toLocaleString("en-US")} unit="ft MD" />
+      {problem && <ProblemPanel s={s} act={act} />}
+      <Section title={<span className="text-[11px] tracking-normal text-white/75 normal-case">{f.name}</span>} right={<span className="text-[11px] text-white/55">{s.task ? "operation running" : d.status.replace("-", " ")}</span>}>
+        <div className="px-3">
+          <GaugeCluster s={s} />
+        </div>
+        <div className="mt-1.5 grid grid-cols-3 gap-1.5 px-3">
+          <Readout label="Depth" value={Math.round(mdOf(s)).toLocaleString("en-US")} unit="ft MD" hint="Measured depth along the hole, from the drill floor." />
+          <Readout label="TVD" value={Math.round(at.tvd + env.rkbFt).toLocaleString("en-US")} unit="ft" hint="True vertical depth. Pressures depend on this, not on the measured depth." />
+          <Readout label="Inclination" value={at.inc.toFixed(1)} unit="°" hint="Angle from vertical at the bit. 90° is horizontal." />
           <Readout label="ROP" value={d.rop.toFixed(0)} unit="ft/h" tone={drilling ? "good" : "default"} />
-          <Readout label="Bit wear" value={`${Math.round(d.bitWear * 100)}%`} tone={d.bitWear > 0.7 ? "alarm" : d.bitWear > 0.45 ? "warn" : "default"} bar={d.bitWear} hint={`Bit #${d.bits}. IADC dull ≈ ${Math.round(d.bitWear * 8)}`} />
-          <Readout label="Torque" value={d.torque.toFixed(1)} unit="kft·lb" tone={d.status === "stuck" ? "alarm" : d.cuttings > 0.6 ? "warn" : "default"} />
-          <Readout label="SPP" value={Math.round(d.spp).toLocaleString("en-US")} unit="psi" hint="Stand-pipe pressure: the pumps' discharge pressure. Friction through the string, bit and annulus." />
-          <Readout label="Hookload" value={Math.round(d.hookload).toString()} unit="klb" />
-          <Readout label="MW / ECD" value={`${d.mw.toFixed(1)}/${d.ecd.toFixed(1)}`} unit="ppg" tone={d.ecd > weak ? "alarm" : d.mw < pp ? "warn" : "default"} hint="Mud weight / equivalent circulating density: static mud weight plus annular friction while pumping." />
+          <Readout label="MW/ECD ppg" value={`${d.mw.toFixed(1)}/${d.ecd.toFixed(1)}`} tone={d.ecd > weak ? "alarm" : d.mw < pp ? "warn" : "default"} hint="Mud weight / equivalent circulating density: static mud weight plus annular friction while pumping." />
           <Readout label="Pit gain" value={`${gain >= 0 ? "+" : ""}${gain.toFixed(1)}`} unit="bbl" tone={d.kick ? "alarm" : d.losing ? "warn" : "default"} />
+          <Readout label="Bit wear" value={`${Math.round(d.bitWear * 100)}%`} tone={d.bitWear > 0.7 ? "alarm" : d.bitWear > 0.45 ? "warn" : "default"} bar={d.bitWear} hint={`Bit #${d.bits}. IADC dull ≈ ${Math.round(d.bitWear * 8)}. Past 90% the cones can drop off.`} />
           <Readout label="Cuttings bed" value={`${Math.round(d.cuttings * 100)}%`} tone={d.cuttings > 0.75 ? "alarm" : d.cuttings > 0.45 ? "warn" : "default"} bar={d.cuttings} />
-        </div>
-        <div className="mt-1.5 grid grid-cols-4 gap-1 px-3">
-          <Readout small label="Flow out" value={`${Math.round(d.flowOut)}%`} tone={d.flowOut > 108 ? "alarm" : d.flowOut < 92 && pumping > 0 ? "warn" : "default"} hint="Return-flow paddle. Above 100% the well is flowing (kick); below, mud is being lost." />
-          <Readout small label="Gas" value={d.gas.toFixed(d.gas < 10 ? 1 : 0)} unit="u" tone={d.gas > 150 ? "alarm" : d.gas > 40 ? "warn" : "default"} hint="Total gas in the returns from the mud-logging unit." />
-          <Readout small label="Dxc" value={d.dxc ? d.dxc.toFixed(2) : "—"} hint="Corrected d-exponent: ROP normalised for WOB, RPM, bit size and mud weight. It drops when pore pressure rises." />
-          <Readout small label="MSE" value={d.mse ? d.mse.toFixed(0) : "—"} unit="ksi" hint="Mechanical specific energy: energy spent per volume of rock. Close to rock strength = efficient drilling." />
-          <Readout small label="SPM" value={Math.round(spm).toString()} hint={`Pump strokes per minute at ${PUMP_GPS} gal/stroke.`} />
-          <Readout small label="AV" value={Math.round(av).toString()} unit="ft/min" tone={av > 0 && pumping < sec.minFlow ? "warn" : "default"} hint="Annular velocity around the drill pipe. It lifts cuttings to surface." />
-          <Readout small label="Lag" value={lag ? lag.toFixed(0) : "—"} unit="min" hint="Bottoms-up time: how long cuttings and gas take to reach the shakers." />
-          <Readout small label="Overbal." value={Math.round(overbal).toLocaleString("en-US")} unit="psi" tone={overbal < 0 ? "alarm" : overbal < 150 ? "warn" : "default"} hint="Hydrostatic pressure minus pore pressure at the bit." />
-        </div>
-        <div className="px-3 pt-2.5 pb-3">
-          <Tabs
-            value={chart}
-            onChange={setChart}
-            items={[
-              ["log", "Mud log"],
-              ["window", "Pressure window"],
-            ]}
-          />
-          <div className="mt-2">
-            {chart === "window" ? (
-              <>
-                <div className="mb-1 text-[10.5px] text-white/50">
-                  PP {pp.toFixed(1)} · shoe FG {weak.toFixed(1)} ppg · hydrostatic {Math.round(d.mw * 0.052 * tvd).toLocaleString("en-US")} psi
-                </div>
-                <MudWindow s={s} version={version} />
-              </>
-            ) : (
-              <MudLog s={s} version={version} />
-            )}
-          </div>
+          <Readout label="String fatigue" value={`${Math.round(Math.min(1, d.fatigue) * 100)}%`} tone={d.fatigue > 0.75 ? "alarm" : d.fatigue > 0.5 ? "warn" : "default"} bar={d.fatigue} hint="Grows with rotating hours, torque and bends in the hole. A tired string cracks, washes out and parts." />
         </div>
       </Section>
 
@@ -708,36 +625,38 @@ function DrillInstruments({ s, version, act }: { s: FieldState; version: number;
         </Section>
       )}
 
-      <Section title="Controls">
-        <div className="space-y-2.5 px-3 pb-3">
-          <HudSlider label="Weight on bit" value={d.wob} min={0} max={50} step={1} unit="klbf" onChange={(v) => act((x) => void (x.drill.wob = v))} disabled={done} marks={[15, 40]} />
-          <HudSlider label="Rotary speed" value={d.rpm} min={0} max={200} step={5} unit="rpm" onChange={(v) => act((x) => void (x.drill.rpm = v))} disabled={done} marks={[80, 160]} />
-          <HudSlider
-            label="Flow rate"
-            value={d.flow}
-            min={0}
-            max={1100}
-            step={10}
-            unit="gpm"
-            onChange={(v) => act((x) => void (x.drill.flow = v))}
-            disabled={done || d.status === "shut-in"}
-            marks={sec.flowRange}
-            hint={d.flow < sec.minFlow ? <span className="text-[#ffc14d]">Below {sec.minFlow} gpm: cuttings will build up</span> : undefined}
-          />
-          <HudSlider
-            label="Mud weight (target)"
-            value={d.mwTarget}
-            min={8.5}
-            max={14}
-            step={0.1}
-            unit="ppg"
-            onChange={(v) => act((x) => void (x.drill.mwTarget = v))}
-            disabled={done}
-            marks={sec.mwRange}
-            hint={Math.abs(d.mwTarget - d.mw) > 0.05 ? `Conditioning the system: ${d.mw.toFixed(2)} → ${d.mwTarget.toFixed(1)} ppg` : undefined}
-          />
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {!done && (
+      <Section title="Controls" className="mt-3">
+        <div className="px-3 pb-3">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+            <HudSlider label="Weight on bit" value={d.wob} min={0} max={50} step={1} unit="klbf" onChange={(v) => act((x) => void (x.drill.wob = v))} disabled={done} marks={[15, 40]} />
+            <HudSlider label="Rotary speed" value={d.rpm} min={0} max={200} step={5} unit="rpm" onChange={(v) => act((x) => void (x.drill.rpm = v))} disabled={done} marks={[80, 160]} />
+            <HudSlider
+              label="Flow rate"
+              value={d.flow}
+              min={0}
+              max={1100}
+              step={10}
+              unit="gpm"
+              onChange={(v) => act((x) => void (x.drill.flow = v))}
+              disabled={done || d.status === "shut-in"}
+              marks={[Math.max(sec.flowRange[0], minFlow), sec.flowRange[1]]}
+              hint={d.flow < minFlow ? <span className="text-[#ffc14d]">Needs {minFlow} gpm to clean</span> : undefined}
+            />
+            <HudSlider
+              label="Mud weight"
+              value={d.mwTarget}
+              min={8.5}
+              max={14}
+              step={0.1}
+              unit="ppg"
+              onChange={(v) => act((x) => void (x.drill.mwTarget = v))}
+              disabled={done}
+              marks={sec.mwRange}
+              hint={Math.abs(d.mwTarget - d.mw) > 0.05 ? `Mixing: ${d.mw.toFixed(1)} now` : undefined}
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5 pt-2.5">
+            {!done && !canCase && (
               <HudButton
                 tone={drilling ? "default" : "accent"}
                 active={drilling}
@@ -761,16 +680,62 @@ function DrillInstruments({ s, version, act }: { s: FieldState; version: number;
                 Run {sec.casing} casing & cement
               </HudButton>
             )}
+            {canTrip && (
+              <HudButton tone={d.bitWear > 0.7 ? "accent" : "default"} className="flex-1 py-2" hint={pick(TASK.trip.desc, s.env)} onClick={() => act((x) => startTask(x, "trip"))}>
+                {pick(TASK.trip.button, s.env)}
+              </HudButton>
+            )}
           </div>
-          {dyn.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {dyn.map((id) => (
-                <HudButton key={id} tone={id === "shutin" || id === "free" ? "alarm" : "accent"} className="flex-1 py-2" onClick={() => act((x) => startTask(x, id))} hint={pick(TASK[id].desc, s.env)}>
-                  {pick(TASK[id].button, s.env)}
-                </HudButton>
-              ))}
-            </div>
-          )}
+        </div>
+      </Section>
+
+      <Section>
+        <div className="px-3 pt-2.5 pb-3">
+          <Tabs
+            value={chart}
+            onChange={setChart}
+            items={[
+              ["rec", "Recorder"],
+              ["path", "Well path"],
+              ["log", "Mud log"],
+              ["window", "Pressures"],
+            ]}
+          />
+          <div className="mt-2">
+            {chart === "rec" && <RecorderChart rec={recorder} version={version} />}
+            {chart === "path" && (
+              <>
+                <WellPath s={s} version={version} near={near} plans={!near} />
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-white/55">
+                  <span>
+                    {Math.round(at.disp).toLocaleString("en-US")} ft from the slot · {Math.round(wellTD(d) - d.depth).toLocaleString("en-US")} ft to go
+                  </span>
+                  <HudButton active={near} className="px-2 py-1 text-[11px]" onClick={() => setNear(!near)}>
+                    {near ? "Whole field" : "Zoom to bit"}
+                  </HudButton>
+                </div>
+              </>
+            )}
+            {chart === "window" && (
+              <>
+                <div className="mb-1 text-[11px] text-white/55">
+                  Pore {pp.toFixed(1)} · shoe strength {weak.toFixed(1)} ppg · hydrostatic {Math.round(d.mw * 0.052 * tvd).toLocaleString("en-US")} psi
+                </div>
+                <MudWindow s={s} version={version} />
+              </>
+            )}
+            {chart === "log" && <MudLog s={s} version={version} />}
+          </div>
+          <div className="mt-2 grid grid-cols-4 gap-1">
+            <Readout small label="Gas" value={d.gas.toFixed(d.gas < 10 ? 1 : 0)} unit="u" tone={d.gas > 150 ? "alarm" : d.gas > 40 ? "warn" : "default"} hint="Total gas in the returns from the mud-logging unit." />
+            <Readout small label="Dxc" value={d.dxc ? d.dxc.toFixed(2) : "—"} hint="Corrected d-exponent: ROP normalised for WOB, RPM, bit size and mud weight. It drops when pore pressure rises." />
+            <Readout small label="MSE" value={d.mse ? d.mse.toFixed(0) : "—"} unit="ksi" hint="Mechanical specific energy: energy spent per volume of rock. Close to rock strength = efficient drilling." />
+            <Readout small label="SPM" value={Math.round(spm).toString()} hint={`Pump strokes per minute at ${PUMP_GPS} gal/stroke.`} />
+            <Readout small label="AV" value={Math.round(av).toString()} unit="ft/min" tone={av > 0 && pumping < minFlow ? "warn" : "default"} hint="Annular velocity around the drill pipe. It lifts cuttings to surface." />
+            <Readout small label="Lag" value={lag ? lag.toFixed(0) : "—"} unit="min" hint="Bottoms-up time: how long cuttings and gas take to reach the shakers." />
+            <Readout small label="Overbal." value={Math.round(overbal).toLocaleString("en-US")} unit="psi" tone={overbal < 0 ? "alarm" : overbal < 150 ? "warn" : "default"} hint="Hydrostatic pressure minus pore pressure at the bit." />
+            <Readout small label="Bits used" value={String(d.bits)} />
+          </div>
         </div>
       </Section>
     </>
@@ -781,14 +746,16 @@ function ProdInstruments({ s, version, act }: { s: FieldState; version: number; 
   const [chart, setChart] = useState<"history" | "nodal" | "process">("process");
   const p = s.prod;
   const env = ENVS[s.env];
+  const fac = facilityOf(s);
+  const pad = padOf(s);
   const espOk = canStart(s, "esp").ok;
-  const rf = p.cumOil / env.stoiip;
+  const rf = p.cumOil / pad.stoiip;
   const utc = p.cumOil > 1000 ? (p.capex + p.cumOpex) / p.cumOil : null;
   return (
     <>
       <Section title={env.facilityName} right={<Factory className="size-3.5 text-white/40" />}>
         <div className="grid grid-cols-3 gap-1.5 px-3">
-          <Readout label="Oil" value={fmtK(p.oil)} unit="bopd" tone={p.online && p.oil > 0 ? "good" : "default"} bar={p.oil / env.oilCap} />
+          <Readout label="Oil" value={fmtK(p.oil)} unit="bopd" tone={p.online && p.oil > 0 ? "good" : "default"} bar={p.oil / fac.oilCap} />
           <Readout label="Water cut" value={`${Math.round(p.wc * 100)}%`} tone={p.wc > 0.6 ? "warn" : "default"} bar={p.wc} hint="Share of produced liquid that is water (BS&W)." />
           <Readout label="Gas" value={p.gas.toFixed(1)} unit="MMscf/d" />
           <Readout label="Reservoir P" value={Math.round(p.pr).toLocaleString("en-US")} unit="psi" />
@@ -805,6 +772,7 @@ function ProdInstruments({ s, version, act }: { s: FieldState; version: number; 
           <Readout small label="Liquid" value={fmtK(p.oil + p.water)} unit="blpd" tone={p.constrained ? "warn" : "default"} />
           <Readout small label="Revenue" value={fmtMoney(p.revenueDay)} unit="/d" />
           <Readout small label="Opex" value={fmtMoney(p.opexDay)} unit="/d" />
+          {pad.injectors > 0 && <Readout small label="Injection" value={fmtK(p.winj)} unit="bwpd" tone={p.winj > 0 ? "good" : "default"} hint="Water pumped into the aquifer through the injector to hold reservoir pressure and sweep oil." />}
           <Readout small label="Flare MMscf/d" value={p.flared.toFixed(2)} tone={p.flared > 1 ? "warn" : "default"} hint="Gas the facility cannot use or export is burnt at the flare." />
           <Readout small label="CO₂ tonnes" value={fmtK(p.co2)} hint="Cumulative CO₂ from fuel gas and flaring." />
         </div>
@@ -861,6 +829,7 @@ function ProdInstruments({ s, version, act }: { s: FieldState; version: number; 
           {p.paybackDay !== null && <div className="text-[11.5px] text-[#5fe08a]">Paid back after {Math.round(p.paybackDay)} days on stream.</div>}
         </div>
       </Section>
+      <PadWells s={s} />
     </>
   );
 }
@@ -872,10 +841,12 @@ function ProdInstruments({ s, version, act }: { s: FieldState; version: number; 
 function alarmOf(s: FieldState): { text: string; tone: "alarm" | "warn" } | null {
   const d = s.drill;
   if (s.stage === "drill") {
-    if (d.kick && d.status !== "shut-in") return { text: "KICK — the well is flowing. Shut it in now.", tone: "alarm" };
+    if (d.kick && d.status !== "shut-in") return { text: "KICK. The well is flowing. Shut it in now.", tone: "alarm" };
     if (d.status === "shut-in") return { text: "Well shut in on the BOP. Circulate the kick out and kill the well.", tone: "warn" };
-    if (d.status === "stuck") return { text: "STUCK PIPE — work the string free.", tone: "alarm" };
-    if (d.losing) return { text: `LOSSES — ${Math.round(d.lossRate)} bbl/h into the formation. Cut flow or pump LCM.`, tone: "alarm" };
+    if (d.status === "fish") return s.task ? null : { text: d.fish?.kind === "junk" ? "JUNK IN THE HOLE. Clear it before drilling ahead." : "TWIST-OFF. Part of the string is lost in the hole.", tone: "alarm" };
+    if (d.status === "stuck") return s.task ? null : { text: d.stuckBy === "diff" ? "DIFFERENTIALLY STUCK. Free the pipe." : "PACKED OFF. Work the string free.", tone: "alarm" };
+    if (d.washout > 0 && d.flags.wash && !s.task) return { text: "WASHOUT. Pump pressure is falling: trip out before the pipe parts.", tone: "alarm" };
+    if (d.losing) return { text: `LOSSES. ${Math.round(d.lossRate)} bbl/h into the formation. Cut flow or pump LCM.`, tone: "alarm" };
     if (d.status === "section-td") return { text: `Section TD. Run the ${SECTIONS[d.section].casing} casing.`, tone: "warn" };
   }
   if (s.stage === "produce" && s.prod.dead) return { text: "The well has died. Install an ESP to lift it.", tone: "alarm" };
@@ -892,6 +863,10 @@ const TOAST: Partial<Record<EventTag, { title: string; color: string }>> = {
   spud: { title: "Spud-in", color: "#ff9a5c" },
   stage: { title: "New phase", color: "#ff9a5c" },
   end: { title: "Field life complete", color: "#5fe08a" },
+  fished: { title: "Fish on!", color: "#5fe08a" },
+  free: { title: "Pipe is moving", color: "#5fe08a" },
+  miss: { title: "No luck this run", color: "#ffc14d" },
+  sidetrack: { title: "New hole started", color: "#ff9a5c" },
 };
 
 function Toast({ s }: { s: FieldState }) {
@@ -919,6 +894,8 @@ function Summary({ s, onRestart, best }: { s: FieldState; onRestart: () => void;
   const p = s.prod;
   const env = ENVS[s.env];
   const npv = p.cash;
+  const tot = drillTotals(s);
+  const pad = padOf(s);
   const newBest = !best || best.score <= g.score;
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-sm">
@@ -933,22 +910,25 @@ function Summary({ s, onRestart, best }: { s: FieldState; onRestart: () => void;
         </div>
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Readout label="Ultimate recovery" value={fmtMM(p.cumOil)} unit="bbl" tone="good" />
-          <Readout label="Recovery factor" value={`${((p.cumOil / env.stoiip) * 100).toFixed(0)}%`} />
+          <Readout label="Recovery factor" value={`${((p.cumOil / pad.stoiip) * 100).toFixed(0)}%`} />
           <Readout label="Field life" value={(p.day / 365).toFixed(1)} unit="years" />
           <Readout label="Capex" value={fmtMoney(p.capex)} />
           <Readout label="Net cash" value={fmtMoney(npv)} tone={npv >= 0 ? "good" : "alarm"} />
           <Readout label="Payback" value={p.paybackDay === null ? "never" : `${Math.round(p.paybackDay)} d`} />
-          <Readout label="Kicks" value={String(s.drill.kicks)} tone={s.drill.kicks ? "warn" : "good"} />
-          <Readout label="Incidents" value={String(s.drill.incidents)} tone={s.drill.incidents ? "alarm" : "good"} />
+          <Readout label="Wells" value={pad.injectors ? `${pad.producers} + ${pad.injectors} inj` : String(pad.producers)} />
+          <Readout label="Hole drilled" value={Math.round(tot.footage).toLocaleString("en-US")} unit="ft" />
+          <Readout label="Fish / sidetracks" value={`${tot.fished} / ${tot.sidetracks}`} hint="Times lost equipment was recovered, and times the hole had to be sidetracked." />
+          <Readout label="Kicks" value={String(tot.kicks)} tone={tot.kicks ? "warn" : "good"} />
+          <Readout label="Incidents" value={String(tot.incidents)} tone={tot.incidents ? "alarm" : "good"} />
           <Readout label="NPT" value={s.npt.toFixed(1)} unit="days" />
           <Readout label="Peak rate" value={fmtK(p.peak)} unit="bopd" />
           <Readout label="Unit cost" value={p.cumOil ? `$${((p.capex + p.cumOpex) / p.cumOil).toFixed(1)}` : "—"} unit="/bbl" />
           <Readout label="CO₂" value={fmtK(p.co2)} unit="t" />
         </div>
         <p className="mt-4 text-[13px] leading-relaxed text-white/70">
-          {s.drill.incidents
+          {tot.incidents
             ? "A well-control incident cost days and money. Watch for drilling breaks and pit gain, and weight up before the reservoir."
-            : s.drill.kicks
+            : tot.kicks
               ? "The kick was handled, but the best crews weight up when ROP jumps in the transition zone."
               : "Clean well: no kicks taken. "}
           {p.paybackDay === null ? " The project never paid back. Try more aggressive choke management or a cheaper environment." : ""}
@@ -999,6 +979,7 @@ function Help({ onClose }: { onClose: () => void }) {
 export function FieldSimApp() {
   const [store] = useState(() => new FieldStore("onshore"));
   const [audio] = useState(() => new FieldAudio());
+  const [recorder] = useState(() => new Recorder());
   const version = useSyncExternalStore(store.subscribe, store.getVersion, store.getVersion);
   const s = store.state;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1017,6 +998,10 @@ export function FieldSimApp() {
   /** null = follow the simulated weather. */
   const [weatherSel, setWeatherSel] = useState<Weather | null>(null);
   const [cinematic, setCinematic] = useState(false);
+  /** Rendering detail. */
+  const [quality, setQuality] = useState<"auto" | "high" | "low">("auto");
+  /** Plan highlighted in the 3D view while choosing the next well. */
+  const [preview, setPreview] = useState<PlanId | null>(null);
   const [hud, setHud] = useState(true);
   const [help, setHelp] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
@@ -1026,7 +1011,7 @@ export function FieldSimApp() {
   const [cam, setCam] = useState<{ id: CameraId; n: number } | null>(null);
   const [panel, setPanel] = useState<"mission" | "instruments" | null>("mission");
   const [loadError, setLoadError] = useState<string | null>(null);
-  const optsRef = useRef({ xray, night, labels, weatherSel, cinematic });
+  const optsRef = useRef({ xray, night, labels, weatherSel, cinematic, preview, quality });
   const saveRef = useRef<() => void>(() => {});
 
   const act = useCallback((fn: (x: FieldState) => void) => store.act(fn), [store]);
@@ -1077,6 +1062,7 @@ export function FieldSimApp() {
     let lastBolt = 0;
     let lastKey = "";
     let perf = 0;
+    let lastJar = 0;
     import("./engine/World")
       .then(({ World }) => {
         if (cancelled) return;
@@ -1099,7 +1085,9 @@ export function FieldSimApp() {
             lastEvent = st.events[0]?.id ?? 0;
             audio.markSeen(lastEvent);
             lastKey = "";
+            recorder.clear();
           }
+          recorder.sample(st);
           // New mission-log entries: sounds and camera kicks.
           const top = st.events[0];
           if (top && top.id > lastEvent) {
@@ -1109,8 +1097,19 @@ export function FieldSimApp() {
               audio.event(e, st.env !== "onshore");
               if (e.tag === "kick") w.shake(0.45);
               if (e.tag === "incident") w.shake(0.9);
+              if (e.tag === "twistoff") w.shake(0.7);
+              if (e.tag === "stuck" || e.tag === "junk") w.shake(0.35);
             }
           }
+          // Jar blows travel up the string.
+          const ops = stringOps(st);
+          if (ops.jar > 0.5 && !st.paused) {
+            const n = Math.floor(st.clock / JAR_PERIOD + 0.18);
+            if (n !== lastJar) {
+              if (lastJar) w.shake(0.12);
+              lastJar = n;
+            }
+          } else lastJar = 0;
           // Perforating guns rattle the camera.
           const pp = st.task?.id === "perforate" ? st.task.t / st.task.dur : 0;
           if ((perf < 0.42 && pp >= 0.42) || (perf < 0.5 && pp >= 0.5) || (perf < 0.56 && pp >= 0.56)) w.shake(0.8);
@@ -1121,7 +1120,7 @@ export function FieldSimApp() {
           }
           const o = optsRef.current;
           const weatherNow = o.weatherSel ?? st.weather.kind;
-          w.opts = { xray: o.xray, night: o.night, labels: o.labels, cinematic: o.cinematic, weather: weatherNow };
+          w.opts = { xray: o.xray, night: o.night, labels: o.labels, cinematic: o.cinematic, preview: o.preview, quality: o.quality, weather: weatherNow };
           w.update(st, dt);
           audio.update(st, dt, w.listen(), o.night ? 1 : 0, weatherNow);
           // Save on every milestone.
@@ -1141,13 +1140,13 @@ export function FieldSimApp() {
       world?.dispose();
       worldRef.current = null;
     };
-  }, [env, store, audio]);
+  }, [env, store, audio, recorder]);
 
   useEffect(() => () => audio.dispose(), [audio]);
 
   useEffect(() => {
-    optsRef.current = { xray, night, labels, weatherSel, cinematic };
-  }, [xray, night, labels, weatherSel, cinematic]);
+    optsRef.current = { xray, night, labels, weatherSel, cinematic, preview, quality };
+  }, [xray, night, labels, weatherSel, cinematic, preview, quality]);
 
   useEffect(() => {
     audio.setVolume(ui.volume, ui.muted);
@@ -1194,6 +1193,8 @@ export function FieldSimApp() {
   }, [store, audio]);
 
   const cycleWeather = useCallback(() => setWeatherSel((w) => (w === null ? "clear" : w === "clear" ? "rain" : w === "rain" ? "storm" : null)), []);
+
+  const cycleQuality = useCallback(() => setQuality((q) => (q === "auto" ? "high" : q === "high" ? "low" : "auto")), []);
 
   const start = useCallback(() => {
     audio.unlock();
@@ -1249,6 +1250,7 @@ export function FieldSimApp() {
       else if (k === "f") toggleFull();
       else if (k === "w") cycleWeather();
       else if (k === "c") setCinematic((v) => !v);
+      else if (k === "g") cycleQuality();
       else if (k === "m") toggleMute();
       else if (k === "h") setHud((v) => !v);
       else if (k === "p") screenshot();
@@ -1256,7 +1258,7 @@ export function FieldSimApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [store, goCam, toggleFull, cycleWeather, toggleMute, screenshot, audio]);
+  }, [store, goCam, toggleFull, cycleWeather, cycleQuality, toggleMute, screenshot, audio]);
 
   const activeCam = cam && cam.n === s.view.n ? cam.id : s.view.id;
   const autoXray = activeCam !== "rig" && activeCam !== "facility";
@@ -1277,7 +1279,7 @@ export function FieldSimApp() {
       className="relative h-[calc(100dvh-57px)] min-h-[560px] overflow-hidden bg-[#06080b] text-white lg:h-dvh"
     >
       <style>{`@keyframes fl-pop{0%{transform:translateY(-10px) scale(.96);opacity:0}100%{transform:none;opacity:1}}@keyframes fl-flash{0%,100%{opacity:0}50%{opacity:.35}}`}</style>
-      <div ref={viewRef} className="absolute inset-0" />
+      <div ref={viewRef} className="absolute inset-0 isolate" />
       {alarm?.tone === "alarm" && !s.paused && <div className="pointer-events-none absolute inset-0 z-[5] animate-[fl-flash_1.1s_ease-in-out_infinite] shadow-[inset_0_0_120px_rgba(220,40,40,0.9)]" />}
       {loadError && (
         <div className="absolute inset-0 z-40 flex items-center justify-center p-6">
@@ -1414,9 +1416,10 @@ export function FieldSimApp() {
               onFront={setFront}
               className={cn("w-full sm:w-[330px]", panel !== "mission" && "max-md:hidden")}
             >
-              <Mission s={s} act={act} />
+              <Mission s={s} act={act} onPreview={setPreview} />
             </DragPanel>
             <DragPanel
+              key={s.stage}
               id="instruments"
               title={INSTRUMENT_TITLE[s.stage]}
               right={<Gauge className="size-3.5 text-white/35" />}
@@ -1427,7 +1430,7 @@ export function FieldSimApp() {
               onFront={setFront}
               className={cn("w-full sm:w-[360px]", panel !== "instruments" && "max-md:hidden")}
             >
-              <Instruments s={s} version={version} act={act} />
+              <Instruments s={s} version={version} act={act} recorder={recorder} />
             </DragPanel>
           </div>
 
@@ -1522,6 +1525,15 @@ export function FieldSimApp() {
               </HudButton>
               <HudButton title="Reset panel layout" onClick={resetLayout} className="max-md:hidden">
                 <LayoutGrid className="size-3.5" />
+              </HudButton>
+              <HudButton
+                active={quality !== "auto"}
+                title={`Graphics: ${quality === "auto" ? "automatic" : quality} (G)`}
+                onClick={cycleQuality}
+                className="max-md:hidden"
+              >
+                <Settings2 className="size-3.5" />
+                {quality !== "auto" && <span className="text-[10.5px]">{quality === "high" ? "High" : "Low"}</span>}
               </HudButton>
               <HudButton title="Shortcuts (?)" onClick={() => setHelp(true)} className="max-md:hidden">
                 <Keyboard className="size-3.5" />

@@ -1,7 +1,33 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { StageId } from "@/lib/field/model";
-import { B, C, Cy, Flame, Hc, easeOutBack, fresh, halo, hullGeo, label, lattice, mat, seg, smooth, triLeg, vessel } from "./kit";
+import { SLOTS } from "@/lib/field/wells";
+import { B, C, Cy, Flame, Hc, easeOutBack, fresh, hullGeo, label, mat, seg, smooth, triLeg } from "./kit";
+import {
+  BLUE,
+  Build,
+  DARK,
+  GRATE,
+  Hose,
+  ORANGE,
+  RED,
+  RUBBER,
+  STEEL,
+  WHITE,
+  YELLOW,
+  accumulator,
+  bopStack,
+  chokeManifold,
+  crane,
+  gasBuster,
+  genset,
+  helideck,
+  lifeboat,
+  mudPump,
+  shaker,
+  subseaBop,
+  windowWall,
+} from "./parts";
+import { DrillPackage, RigLights, type DrillFloorInput } from "./derrick";
 
 export type RigInput = {
   t: number;
@@ -16,6 +42,13 @@ export type RigInput = {
   alarm: boolean;
   testFlare: number;
   seabedY: number;
+  /** Where the rig stands along the row of slots, scene units. */
+  slotX: number;
+  /** Share of the drill string standing in the derrick. */
+  racked: number;
+  casing: boolean;
+  tripping: boolean;
+  jar: number;
 };
 
 export type Rig = {
@@ -29,82 +62,80 @@ export type Rig = {
   focus(): THREE.Vector3;
 };
 
-/* ------------------------------------------------------------------ */
-/* Shared rig parts                                                    */
-/* ------------------------------------------------------------------ */
+const floorInput = (a: RigInput, stringIn: boolean): DrillFloorInput => ({
+  t: a.t,
+  dt: a.dt,
+  frac: a.stringIn ? a.blockFrac : 0.9,
+  rpm: a.rpm,
+  stringIn,
+  racked: a.racked,
+  casing: a.casing,
+  tripping: a.tripping,
+  jar: a.jar,
+  busy: a.stringIn,
+});
 
-class RigLights {
-  lamps: THREE.MeshStandardMaterial;
-  lights: THREE.PointLight[] = [];
-  beacon: THREE.MeshStandardMaterial;
-  halos: THREE.Sprite[] = [];
-  beaconHalos: THREE.Sprite[] = [];
-  constructor() {
-    this.lamps = fresh("#fff6d8", { emissive: "#fff1c2", ei: 0.2 });
-    this.beacon = fresh("#ff3030", { emissive: "#ff2020", ei: 0 });
+/** Pipe or cable stretched between two points that may move. */
+class Link {
+  readonly mesh: THREE.Mesh;
+  constructor(r: number, m: THREE.Material, seg = 10) {
+    const g = new THREE.CylinderGeometry(r, r, 1, seg);
+    g.translate(0, 0.5, 0);
+    this.mesh = new THREE.Mesh(g, m);
+    this.mesh.castShadow = true;
   }
-  lamp(x: number, y: number, z: number, withLight = false, parent: THREE.Object3D) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), this.lamps);
-    m.position.set(x, y, z);
-    parent.add(m);
-    const h = halo("#ffe2a8", withLight ? 9 : 4.5);
-    h.position.set(x, y, z);
-    parent.add(h);
-    this.halos.push(h);
-    if (withLight) {
-      const l = new THREE.PointLight("#ffe7b0", 0, 110, 1);
-      l.position.set(x, y, z);
-      parent.add(l);
-      this.lights.push(l);
-    }
-  }
-  /** Red alarm beacon with a flashing glow. */
-  beaconAt(x: number, y: number, z: number, parent: THREE.Object3D) {
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), this.beacon);
-    b.position.set(x, y, z);
-    parent.add(b);
-    const h = halo("#ff2a2a", 10);
-    h.position.set(x, y, z);
-    parent.add(h);
-    this.beaconHalos.push(h);
-  }
-  update(night: number, alarm: boolean, t: number) {
-    this.lamps.emissiveIntensity = 0.3 + night * 5;
-    for (const l of this.lights) l.intensity = night * 220;
-    for (const h of this.halos) h.material.opacity = night * 0.85;
-    const on = alarm && Math.sin(t * 12) > 0;
-    this.beacon.emissiveIntensity = alarm ? (on ? 8 : 0.4) : 0;
-    for (const h of this.beaconHalos) h.material.opacity = on ? 0.95 : 0;
+  set(a: THREE.Vector3, b: THREE.Vector3) {
+    const d = b.clone().sub(a);
+    this.mesh.position.copy(a);
+    this.mesh.scale.y = Math.max(0.01, d.length());
+    this.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
   }
 }
 
-function pipeRack(x: number, z: number, n = 10, len = 18) {
-  const geos: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < n; i++) {
-    const g = new THREE.CylinderGeometry(0.25, 0.25, len, 8);
-    g.rotateZ(Math.PI / 2);
-    g.translate(0, 1.4 + Math.floor(i / 5) * 0.5, (i % 5) * 0.55 - 1.1);
-    geos.push(g);
-  }
-  const rack = new THREE.Group();
-  const pipes = new THREE.Mesh(mergeGeometries(geos), mat("#6a5a4a", { metal: 0.6, rough: 0.5 }));
-  pipes.castShadow = true;
-  rack.add(pipes);
-  for (const sx of [-1, 1]) rack.add(B(0.4, 1.2, 3.4, mat(C.darkSteel), sx * (len / 2 - 2), 0, 0));
-  rack.position.set(x, 0.3, z);
-  return rack;
+/** Joints of drill pipe (or casing) lying on a rack, along z. */
+function pipesOnRack(b: Build, m: THREE.Material, x: number, y: number, z: number, n: number, rows: number, r: number, len: number) {
+  for (let k = 0; k < rows; k++)
+    for (let i = 0; i < n - k; i++) {
+      const px = x + (i - (n - 1 - k) / 2) * r * 2.15;
+      const py = y + r + k * r * 1.9;
+      b.hcyl(m, r, len, px, py, z, "z", 8);
+      b.hcyl(STEEL(), r * 1.28, 0.35, px, py, z + len / 2 - 0.2, "z", 8);
+    }
 }
 
 export function makeTruck(cargo: "flat" | "tank" | "box" = "flat", color = C.white) {
-  const g = new THREE.Group();
-  g.add(B(2.6, 2.4, 2.6, mat(color, { metal: 0.3, rough: 0.5 }), 0, 0.9, 5.5));
-  g.add(B(2.6, 0.5, 12, mat(C.darkSteel), 0, 0.9, -1));
-  if (cargo === "tank") g.add(vessel(1.3, 9, mat("#cfd3d6", { metal: 0.8, rough: 0.3 }), 0, 2.8, -1.5, "z"));
-  else if (cargo === "box") g.add(B(2.5, 2.6, 9, mat(C.rigRed), 0, 1.4, -1.5));
-  else g.add(B(2.4, 1.8, 7, mat(C.rigRed, { metal: 0.5 }), 0, 1.4, -2));
-  const wheel = mat("#151515", { rough: 0.9, metal: 0 });
-  for (const z of [5.6, 0, -4.5, -6]) for (const sx of [-1, 1]) g.add(Hc(0.6, 0.5, wheel, sx * 1.3, 0.6, z, "x", 12));
-  return g;
+  const b = new Build();
+  const paint = mat(color, { metal: 0.4, rough: 0.35 });
+  const glass = mat("#1c2a33", { metal: 0.6, rough: 0.12 });
+  // Tractor, facing +z.
+  b.box(DARK(), 0.9, 0.35, 15, 0, 0.75, -1.2);
+  b.box(paint, 2.4, 1.25, 2, 0, 0.95, 5.6);
+  b.box(paint, 2.4, 1.1, 1.75, 0, 2.2, 5.35);
+  b.box(glass, 2.1, 0.75, 0.1, 0, 2.35, 6.25);
+  b.box(glass, 2.46, 0.6, 0.9, 0, 2.4, 5.6);
+  b.box(DARK(), 2.3, 0.8, 0.12, 0, 0.95, 6.62);
+  b.box(STEEL(), 2.5, 0.35, 0.3, 0, 0.55, 6.65);
+  for (const s of [-1, 1]) {
+    b.cyl(STEEL(), 0.1, 2.6, s * 1.15, 1.3, 4.3, 0.1, 10);
+    b.hcyl(STEEL(), 0.36, 1.3, s * 1.0, 0.95, 3.4, "z", 14);
+  }
+  if (cargo === "tank") {
+    b.vessel(mat("#c9ced2", { metal: 0.85, rough: 0.22 }), 1.2, 8.6, 0, 2.3, -2.4, "z", false);
+    for (let k = -3; k <= 3; k++) b.hcyl(STEEL(), 1.23, 0.08, 0, 2.3, -2.4 + k * 1.25, "z", 22);
+    b.box(GRATE(), 0.7, 0.08, 7.6, 0, 3.5, -2.4);
+    for (const k of [-4.6, -2.4, -0.2]) b.cyl(DARK(), 0.3, 0.2, 0, 3.5, k, 0.3, 12);
+  } else if (cargo === "box") b.at(0, 0, -2.4, Math.PI / 2, () => b.cabin(RED(), 9, 2.6, 2.4, 0, 1.15, 0, { door: false }));
+  else {
+    b.box(DARK(), 2.5, 0.22, 10.5, 0, 1.15, -2.6);
+    pipesOnRack(b, mat("#6a5a4a", { metal: 0.6, rough: 0.5 }), 0, 1.4, -2.6, 9, 4, 0.11, 9.6);
+    for (const z of [-6, -2.6, 0.8]) for (const s of [-1, 1]) b.box(YELLOW(), 0.08, 1, 0.1, s * 1.22, 1.3, z);
+  }
+  for (const z of [5.7, 2.7, 1.55, -4.8, -6, -7.2])
+    for (const s of [-1, 1]) {
+      b.hcyl(RUBBER(), 0.52, z > 5 ? 0.32 : 0.58, s * 1.05, 0.52, z, "x", 18);
+      b.hcyl(STEEL(), 0.26, 0.04, s * (z > 5 ? 1.23 : 1.36), 0.52, z, "x", 12);
+    }
+  return b.done();
 }
 
 /* ------------------------------------------------------------------ */
@@ -118,119 +149,266 @@ export function makeLandRig(): Rig {
   const lights = new RigLights();
   const FLOOR = 10.3;
 
-  const pad = B(124, 0.6, 96, mat(C.gravel, { metal: 0, rough: 1 }), 0, -0.3, -48);
-  pad.castShadow = false;
+  /* ----- location: gravel pad and the cellar shared by every slot ----- */
+  const padB = new Build();
+  const gravel = mat(C.gravel, { metal: 0, rough: 1 });
+  const L = SLOTS[0] - 4;
+  const R = SLOTS[SLOTS.length - 1] + 4;
+  // The pad, with an opening over the cellar trench.
+  padB.box(gravel, 126, 0.6, 92.5, 0, -0.3, -49.2);
+  padB.box(gravel, 63 + L, 0.6, 9, -63 + (63 + L) / 2, -0.3, 1.5);
+  padB.box(gravel, 63 - R, 0.6, 9, R + (63 - R) / 2, -0.3, 1.5);
+  padB.box(gravel, R - L, 0.6, 3, (L + R) / 2, -0.3, 4.5);
+  const conc = mat(C.concrete, { metal: 0, rough: 0.95 });
+  for (const z of [-2.8, 2.8]) padB.box(conc, R - L, 2.6, 0.35, (L + R) / 2, -2.05, z);
+  for (const x of [L, R]) padB.box(conc, 0.35, 2.6, 5.9, x, -2.05, 0);
+  padB.box(mat("#4a4843", { metal: 0, rough: 0.9 }), R - L, 0.2, 5.6, (L + R) / 2, -2.15, 0);
+  // Skid rails either side of the trench, and a gravel skirt at the cut edge.
+  for (const z of [-5.2, 5.2]) {
+    padB.box(DARK(), R - L + 22, 0.35, 1.1, (L + R) / 2, 0.3, z);
+    padB.box(STEEL(), R - L + 22, 0.1, 0.5, (L + R) / 2, 0.65, z);
+  }
+  const pad = padB.done();
+  pad.children.forEach((m) => (m.castShadow = false));
   root.add(pad);
-  const cellar = B(4.5, 0.05, 4.5, mat("#1b1a18", { metal: 0, rough: 1 }), 0, 0.3, 0);
-  root.add(cellar);
-  const conductorTop = Cy(1.1, 0.8, mat(C.darkSteel, { metal: 0.8 }), 0, 0.2, 0);
-  root.add(conductorTop);
+
+  const slotB = new Build();
+  for (const x of SLOTS) {
+    slotB.cyl(DARK(), 0.75, 1.5, x, -2.1, 0, 0.75, 22);
+    slotB.cyl(STEEL(), 0.95, 0.18, x, -0.65, 0, 0.95, 22);
+  }
+  for (const x of SLOTS) slotB.rail([[x - 3.4, 0.35, -3.1], [x + 3.4, 0.35, -3.1]], 1);
+  const conductors = slotB.done();
+  root.add(conductors);
 
   const parts: { obj: THREE.Object3D; at: number }[] = [];
-  const add = (obj: THREE.Object3D, at: number) => {
-    root.add(obj);
+  const add = (obj: THREE.Object3D, at: number, x = 0, y = 0.3, z = 0, parent: THREE.Object3D = root) => {
+    obj.position.set(x, y, z);
+    parent.add(obj);
     parts.push({ obj, at });
     return obj;
   };
-  const anchored = (build: (g: THREE.Group) => void, x: number, y: number, z: number) => {
-    const g = new THREE.Group();
-    g.position.set(x, y, z);
-    build(g);
-    return g;
+  const make = (fn: (b: Build) => void) => {
+    const b = new Build();
+    fn(b);
+    return b.done();
   };
 
-  const red = mat(C.rigRed, { metal: 0.45, rough: 0.5 });
-  const steel = mat(C.steel, { metal: 0.8, rough: 0.35 });
-  add(anchored((g) => {
-    for (let k = 0; k < 2; k++) g.add(lattice(3, 3, 9.7, 3, red, 0.45));
-    g.children[0].position.x = -5.5;
-    g.children[1].position.x = 5.5;
-    g.children.forEach((c) => (c.scale.z = 4.2));
-  }, 0, 0.3, -1), 0.04);
-  add(anchored((g) => g.add(B(16, 0.9, 16, steel, 0, -0.9, 0)), 0, FLOOR, -1), 0.1);
-  add(B(4.4, 2.6, 3.2, red, 0, FLOOR, -6.6), 0.18);
-  const doghouse = add(anchored((g) => {
-    g.add(B(6, 3, 4.2, mat(C.white), 0, 0, 0));
-    lights.beaconAt(2.4, 3.4, 1.4, g);
-  }, 10.8, FLOOR - 0.9, -5), 0.32);
-  void doghouse;
-
-  // Mast on a hinge behind the well.
+  /* ----- everything that walks from slot to slot ----- */
+  const pkg = new THREE.Group();
+  root.add(pkg);
+  const sub = BLUE();
+  add(
+    make((b) => {
+      for (const z of [-5.2, 5.2]) {
+        // Box-frame sides with bracing, standing on walking feet.
+        b.box(sub, 15, 0.7, 2, 0, 0.5, z);
+        b.box(sub, 15, 0.7, 2, 0, 8.6, z);
+        for (let x = -7; x <= 7; x += 3.5) {
+          for (const k of [-0.75, 0.75]) b.box(sub, 0.4, 8, 0.4, x, 1, z + k);
+          if (x < 7) {
+            b.beam(sub, [x, 1.2, z - 0.75], [x + 3.5, 8.6, z - 0.75], 0.24);
+            b.beam(sub, [x + 3.5, 1.2, z + 0.75], [x, 8.6, z + 0.75], 0.24);
+          }
+        }
+        for (const x of [-6, 6]) {
+          b.cyl(YELLOW(), 0.5, 1, x, -0.05, z + (z > 0 ? 1.5 : -1.5), 0.5, 16);
+          b.cyl(STEEL(), 0.85, 0.18, x, -0.2, z + (z > 0 ? 1.5 : -1.5), 0.85, 18);
+          b.cyl(STEEL(), 0.25, 0.8, x, 0.9, z + (z > 0 ? 1.5 : -1.5), 0.25, 12);
+        }
+      }
+      for (const x of [-7, 0, 7]) b.box(sub, 0.5, 0.6, 9.5, x, 8.8, 0);
+      // BOP handling crane beam under the floor.
+      b.box(YELLOW(), 13, 0.35, 0.3, 0, 8.5, 1.4);
+      for (const x of [-2.4, 2.4]) b.box(YELLOW(), 0.5, 0.45, 0.6, x, 8.1, 1.4);
+    }),
+    0.04,
+    0,
+    0.3,
+    0,
+    pkg,
+  );
+  const spec = { kind: "mast" as const, height: 44, floorW: 15, floorD: 13, paint: mat("#dcddd8", { metal: 0.35, rough: 0.45 }), accent: mat(C.orange, { metal: 0.4, rough: 0.45 }) };
+  const drill = new DrillPackage(spec, lights);
+  add(drill.floor, 0.12, 0, FLOOR, 0, pkg);
+  add(
+    make((b) => {
+      // Stairs to the floor, V-door ramp, catwalk and pipe racks on both sides.
+      b.stairs([15.4, 0, 3.2], [7.6, FLOOR - 0.3, 3.2], 1.2);
+      b.stairs([-15.4, 0, -4.6], [-7.6, FLOOR - 0.3, -4.6], 1.1);
+      b.beam(DARK(), [-0.9, FLOOR - 0.4, -6.6], [-0.9, 1.6, -15], 0.3);
+      b.beam(DARK(), [0.9, FLOOR - 0.4, -6.6], [0.9, 1.6, -15], 0.3);
+      for (let k = 0; k <= 12; k++) {
+        const u = k / 12;
+        b.box(GRATE(), 1.9, 0.08, 0.75, 0, FLOOR - 0.35 + (1.6 - FLOOR + 0.35) * u, -6.6 - 8.4 * u);
+      }
+      b.box(DARK(), 2.2, 0.5, 21, 0, 0.9, -25.5);
+      b.box(GRATE(), 2.1, 0.08, 21, 0, 1.4, -25.5);
+      for (let z = -16; z > -36; z -= 4) for (const s of [-0.9, 0.9]) b.box(DARK(), 0.25, 0.95, 0.25, s, 0, z);
+      for (const s of [-1, 1]) {
+        for (const z of [-18.5, -22.5, -26.5]) {
+          b.box(DARK(), 8.6, 0.3, 0.35, s * 5.8, 0.95, z);
+          for (const k of [2, 5.8, 9.6]) b.box(DARK(), 0.35, 0.95, 0.5, s * k, 0, z);
+          b.box(YELLOW(), 0.16, 1.2, 0.2, s * 10, 1, z);
+        }
+      }
+      pipesOnRack(b, mat("#6f665c", { metal: 0.65, rough: 0.45 }), 5.6, 1.25, -22.5, 26, 4, 0.085, 9.5);
+      pipesOnRack(b, mat("#5f6e62", { metal: 0.55, rough: 0.5 }), -5.2, 1.25, -22.5, 14, 3, 0.2, 11.5);
+      pipesOnRack(b, mat("#8b8f92", { metal: 0.8, rough: 0.35 }), -9.3, 1.25, -22.5, 4, 1, 0.12, 9.4);
+      b.person(1.9, 0, -16.5, 2.6, ORANGE(), YELLOW());
+      b.person(-2.2, 0, -30, 0.6, ORANGE(), RED(), "work");
+      b.person(9, 0, 7.6, -2.4, mat("#25476f", { metal: 0, rough: 0.8 }), WHITE());
+    }),
+    0.3,
+    0,
+    0.3,
+    0,
+    pkg,
+  );
+  // Mast on a hinge at the back of the floor.
   const pivot = new THREE.Group();
-  pivot.position.set(0, FLOOR, -2.4);
-  const mastMat = mat(C.orange, { metal: 0.4, rough: 0.5 });
-  const mast = lattice(6.2, 2.4, 44, 11, mastMat, 0.42, "front");
-  pivot.add(mast);
-  pivot.add(B(3.2, 1.6, 3.2, mastMat, 0, 44, 0));
-  pivot.add(B(4, 0.3, 1.6, steel, 0, 26, 2.2));
-  for (let y = 6; y < 44; y += 6) {
-    lights.lamp(-1.6, y, 1.6, false, pivot);
-    lights.lamp(1.6, y, 1.6, false, pivot);
-  }
-  lights.lamp(0, 45.6, 0, true, pivot);
-  const block = new THREE.Group();
-  block.add(B(1.9, 2.2, 1.7, mat(C.yellow, { metal: 0.5 }), 0, 0, 0));
-  block.add(B(1.4, 2.8, 1.3, mat(C.orange, { metal: 0.5 }), 0, -2.8, 0));
-  block.position.set(0, 30, 2.4);
-  pivot.add(block);
-  const lineGeo = new THREE.BoxGeometry(0.12, 1, 0.12);
-  lineGeo.translate(0, 0.5, 0);
-  const drillLine = new THREE.Mesh(lineGeo, mat("#2b2b2b"));
-  drillLine.position.set(0, 0, 2.4);
-  pivot.add(drillLine);
-  const standGeo = new THREE.CylinderGeometry(0.22, 0.22, 1, 8);
-  standGeo.translate(0, 0.5, 0);
-  const stand = new THREE.Mesh(standGeo, mat("#7e868e", { metal: 0.8, rough: 0.3 }));
-  stand.position.set(0, 0, 2.4);
-  pivot.add(stand);
-  add(pivot, 0.26);
+  drill.tower.position.set(0, 0, 3.4);
+  pivot.add(drill.tower);
+  add(pivot, 0.2, 0, FLOOR, -3.4, pkg);
 
-  // BOP in the cellar.
-  const bop = new THREE.Group();
-  const bopRed = mat("#c2361f", { metal: 0.5, rough: 0.45 });
-  bop.add(Cy(1.0, 1.0, steel, 0, 0, 0));
-  bop.add(B(3.6, 1.2, 1.8, bopRed, 0, 1.2, 0));
-  bop.add(B(3.6, 1.2, 1.8, bopRed, 0, 2.6, 0));
-  bop.add(Cy(1.7, 2.4, bopRed, 0, 4.0, 0, 1.3));
-  bop.add(Cy(0.7, 3.2, steel, 0, 6.4, 0));
-  root.add(bop);
+  const bop = bopStack(0);
+  pkg.add(bop);
 
-  // Mud system and power.
-  const tankMat = mat("#5a7666", { metal: 0.4, rough: 0.6 });
-  [-4, -9, -14].forEach((z, i) => add(B(12, 3.2, 3.8, tankMat, 21, 0.3, z), 0.4 + i * 0.04));
-  add(B(4.4, 2.6, 4, mat(C.white), 14.5, 3.5, -4), 0.52);
-  [-5, -11].forEach((z, i) => add(B(6, 2.8, 2.8, mat(C.blue, { metal: 0.5 }), 33, 0.3, z), 0.56 + i * 0.04));
-  [-22, -26, -30].forEach((z, i) => add(B(6.5, 3.2, 2.8, mat(C.yellow, { metal: 0.4 }), -21, 0.3, z), 0.64 + i * 0.03));
-  add(vessel(1.7, 10, mat(C.white, { metal: 0.6, rough: 0.4 }), -34, 2.0, -27, "z"), 0.74);
-  add(vessel(1.9, 11, mat("#c9c3b2", { metal: 0.5 }), 34, 2.2, -27, "z"), 0.76);
-  add(B(24, 1.2, 2.4, steel, -18, 0.3, -1), 0.78);
-  add(pipeRack(-18, -8), 0.8);
-  add(pipeRack(-18, -14), 0.82);
-  for (let i = 0; i < 4; i++) add(B(12, 3.2, 3.4, mat(C.white, { metal: 0.2 }), -42 + (i % 2) * 14, 0.3, -56 - Math.floor(i / 2) * 6), 0.84 + i * 0.02);
+  /* ----- stationary plant ----- */
+  const tank = mat("#3f6f8d", { metal: 0.4, rough: 0.5 });
+  const mud = mat("#5b4630", { metal: 0.1, rough: 0.25 });
+  [-5, -9.6, -14.2].forEach((z, i) =>
+    add(
+      make((b) => {
+        b.box(tank, 12.5, 0.2, 3.2, 0, 0.15, 0);
+        for (const s of [-1.55, 1.55]) {
+          b.box(tank, 12.5, 2.5, 0.12, 0, 0.2, s);
+          for (let x = -6; x <= 6; x += 1.5) b.box(tank, 0.14, 2.5, 0.1, x, 0.2, s * 1.05);
+        }
+        for (const x of [-6.2, -2, 2.2, 6.2]) b.box(tank, 0.12, 2.5, 3.1, x, 0.2, 0);
+        b.box(mud, 12.2, 0.05, 3, 0, 2.15, 0);
+        b.box(GRATE(), 12.5, 0.08, 1, 0, 2.7, 1.1);
+        b.box(GRATE(), 1.2, 0.08, 3.1, -4, 2.7, 0);
+        b.box(GRATE(), 1.2, 0.08, 3.1, 4.2, 2.7, 0);
+        b.rail([[-6.2, 2.75, 1.6], [6.2, 2.75, 1.6]]);
+        if (i > 0)
+          for (const x of [-4, 0.2, 4.2]) {
+            b.box(BLUE(), 0.7, 0.4, 0.7, x, 2.75, -0.4);
+            b.cyl(mat("#4a5a66"), 0.24, 0.7, x, 3.15, -0.4, 0.24, 12);
+          }
+        else {
+          for (const x of [-4.2, -0.9, 2.4]) shaker(b, x, 2.75, -0.4);
+          b.vessel(mat("#c9c3b2"), 0.5, 1.8, 5, 3.6, -0.4, "z", false);
+          b.person(0.8, 2.78, 1.1, Math.PI, ORANGE(), YELLOW(), "work");
+        }
+        b.hcyl(STEEL(), 0.14, 12, 0, 0.5, -1.9, "x", 10);
+        b.stairs([8.6, 0, 1.1], [6.4, 2.6, 1.1], 0.9);
+      }),
+      0.4 + i * 0.04,
+      41,
+      0.3,
+      z,
+    ),
+  );
+  add(make((b) => {
+    mudPump(b, 0, 0, 0);
+    mudPump(b, 0, 0, -4);
+    b.pipe(STEEL(), [[-3.6, 2, 1.3], [-5.2, 2, 1.3], [-5.2, 0.4, 1.3], [-5.2, 0.4, 13], [-12, 0.4, 13]], 0.13);
+    b.pipe(STEEL(), [[-3.6, 2, -2.7], [-5.2, 2, -2.7], [-5.2, 0.4, 1.3]], 0.13);
+    b.person(-5.8, 0, -1, 1.2);
+  }), 0.56, 40, 0.3, -20);
+  add(make((b) => chokeManifold(b, 0, 0, 0)), 0.6, 28, 0.3, -11.5);
+  add(make((b) => gasBuster(b, 0, 0, 0)), 0.62, 32.2, 0.3, -14.6);
+  add(make((b) => accumulator(b, 0, 0, 0)), 0.64, -26, 0.3, -8);
+  add(make((b) => {
+    for (let i = 0; i < 4; i++) genset(b, 0, 0, -i * 3.6);
+    b.at(0.5, 0, 5, 0, () => b.cabin(mat("#d8d9d2", { metal: 0.3 }), 9, 3, 3, 0, 0, 0, { ac: true }));
+    // Cable trays toward the rig.
+    for (let k = 0; k < 3; k++) b.hcyl(RUBBER(), 0.06, 9, 8.6, 0.12, 3 + k * 0.2, "x", 6);
+  }), 0.66, -36, 0.3, -9);
+  add(make((b) => {
+    b.vessel(WHITE(), 1.4, 9, 0, 1.9, 0, "x");
+    b.vessel(WHITE(), 1.4, 9, 0, 1.9, -3.8, "x");
+    b.box(mat("#6a675f", { metal: 0, rough: 1 }), 13, 0.7, 0.35, 0, 0, 2.4);
+    b.box(mat("#6a675f", { metal: 0, rough: 1 }), 13, 0.7, 0.35, 0, 0, -6.4);
+    b.pipe(STEEL(), [[5, 1, 0], [6, 1, 0], [6, 0.2, 0], [6, 0.2, 6]], 0.07);
+  }), 0.74, -36, 0.3, -28);
+  add(make((b) => {
+    for (let i = 0; i < 2; i++) {
+      b.box(mat("#31586e", { metal: 0.4 }), 11, 3, 2.8, 0, 0.15, -i * 3.4);
+      for (let x = -5; x <= 5; x += 1.25) b.box(mat("#31586e", { metal: 0.4 }), 0.12, 3, 2.92, x, 0.15, -i * 3.4);
+    }
+    b.ladder(5.8, 0.2, 0, 3, 1);
+  }), 0.76, 41, 0.3, -31);
+  // Sack barite and chemicals, mud-logging unit, camp.
+  add(make((b) => {
+    b.cabin(mat("#2f7a52", { metal: 0.25 }), 8, 2.8, 2.6, 0, 0, 0, { windows: lights.glass, ac: true });
+    b.cyl(WHITE(), 0.04, 5, 3.6, 2.8, -0.8, 0.04, 6);
+    for (let i = 0; i < 4; i++) {
+      b.box(mat("#8c7a5a", { metal: 0, rough: 0.9 }), 1.2, 0.15, 1.2, -9 + i * 1.6, 0, 0.6);
+      b.box(mat(i % 2 ? "#d9d4c4" : "#b7ab90", { metal: 0, rough: 0.95 }), 1.15, 1, 1.15, -9 + i * 1.6, 0.15, 0.6);
+    }
+    b.person(-4.8, 0, 2, 0.4, mat("#25476f", { metal: 0, rough: 0.8 }), WHITE());
+  }), 0.8, 44, 0.3, -41);
+  add(make((b) => {
+    for (let i = 0; i < 6; i++) b.cabin(WHITE(), 11, 2.9, 3, -14 + (i % 3) * 13, 0, -Math.floor(i / 3) * 6.5, { windows: lights.glass, ac: true });
+    // Pick-ups parked in front of the offices.
+    for (let i = 0; i < 4; i++) {
+      const m = mat(["#e7e7e2", "#b23a2a", "#e7e7e2", "#39424b"][i], { metal: 0.5, rough: 0.28 });
+      const x = -16 + i * 5;
+      b.box(m, 1.9, 0.75, 5, x, 0.5, 6.5);
+      b.box(mat("#1c2a33", { metal: 0.6, rough: 0.12 }), 1.7, 0.65, 2, x, 1.25, 6.9);
+      b.box(m, 1.75, 0.08, 1.8, x, 1.9, 6.9);
+      for (const sx of [-0.85, 0.85]) for (const sz of [-1.6, 1.6]) b.hcyl(RUBBER(), 0.4, 0.26, x + sx, 0.4, 6.5 + sz, "x", 14);
+    }
+  }), 0.84, -22, 0.3, -72);
+  add(make((b) => {
+    // Location fence and windsock.
+    const post = mat("#8c9094", { metal: 0.6 });
+    const run: [number, number][] = [[-62, 4], [-62, -94], [62, -94], [62, 4]];
+    for (let i = 1; i < run.length; i++) {
+      const [ax, az] = run[i - 1];
+      const [cx, cz] = run[i];
+      const n = Math.round(Math.hypot(cx - ax, cz - az) / 4);
+      for (let k = 0; k <= n; k++) b.rod(post, [ax + ((cx - ax) * k) / n, 0, az + ((cz - az) * k) / n], [ax + ((cx - ax) * k) / n, 1.8, az + ((cz - az) * k) / n], 0.05, 5);
+      for (const y of [0.4, 1.1, 1.8]) b.rod(post, [ax, y, az], [cx, y, cz], 0.025, 4);
+    }
+    b.rod(WHITE(), [54, 0, -4], [54, 8, -4], 0.07);
+    b.geo(mat("#e8541a", { metal: 0, rough: 0.8 }), new THREE.CylinderGeometry(0.2, 0.5, 2.6, 12).rotateZ(Math.PI / 2 - 0.25), 55.4, 7.6, -4);
+  }), 0.88);
   for (const [x, z] of [
-    [-56, -6],
-    [56, -6],
-    [-52, -62],
-    [52, -62],
+    [-58, -4],
+    [58, -4],
+    [-54, -66],
+    [54, -66],
   ]) {
-    add(anchored((g) => {
-      g.add(Cy(0.18, 10, mat(C.darkSteel), 0, 0, 0));
-      g.add(B(1.6, 0.6, 0.4, mat(C.darkSteel), 0, 10, 0));
-      lights.lamp(0, 10.6, 0.3, true, g);
-    }, x, 0.3, z), 0.9);
+    const g = make((b) => {
+      b.box(DARK(), 2.2, 0.9, 1.4, 0, 0, 0);
+      b.cyl(STEEL(), 0.12, 10, 0, 0.9, 0, 0.08, 8);
+      b.box(DARK(), 2, 0.15, 0.2, 0, 10.6, 0);
+      for (const k of [-0.75, -0.25, 0.25, 0.75]) b.box(lights.lamps, 0.36, 0.3, 0.14, k, 10.35, 0.12);
+    });
+    lights.lamp(0, 10.6, 0.4, true, g);
+    add(g, 0.9, x, 0.3, z);
   }
+
+  // Flow line to the shakers and high-pressure mud line to the standpipe: they stretch as the rig walks.
+  const flowline = new Link(0.22, STEEL());
+  const mudline = new Link(0.1, STEEL());
+  const chokeline = new Link(0.09, STEEL());
+  const umbilical = new Hose(0.16, RUBBER());
+  root.add(flowline.mesh, mudline.mesh, chokeline.mesh, umbilical.mesh);
 
   // Burn pit for the well test.
   const pitG = new THREE.Group();
-  pitG.position.set(46, 0.3, -58);
   const berm = new THREE.Mesh(new THREE.TorusGeometry(6, 1.1, 8, 24), mat("#7a6a52", { metal: 0, rough: 1 }));
   berm.rotation.x = Math.PI / 2;
   pitG.add(berm);
-  pitG.add(Hc(0.35, 28, steel, -14, 0.6, 4, "x"));
+  pitG.add(Hc(0.16, 20, STEEL(), -10, 0.6, 4, "x"));
   const flame = new Flame(320, 1.5);
   flame.lean.set(0.5, 0, 0.15);
   pitG.add(flame.object);
-  add(pitG, 0.92);
+  add(pitG, 0.92, 48, 0.3, -62);
 
   const trucks = [makeTruck("flat"), makeTruck("box", C.yellow), makeTruck("flat", C.blue)];
   for (const t of trucks) {
@@ -238,31 +416,31 @@ export function makeLandRig(): Rig {
     world.add(t);
   }
 
-  const lRig = label("2,000 hp land rig", "accent");
-  lRig.position.set(0, FLOOR + 50, -2);
+  const lRig = label("2,000 hp walking rig", "accent");
   const lBop = label("BOP stack", "default");
-  lBop.position.set(4.5, 6, 2);
-  const lMud = label("Mud tanks & pumps", "default");
-  lMud.position.set(24, 6, -9);
+  const lMud = label("Shakers, mud tanks & pumps", "default");
+  lMud.position.set(41, 7, -9);
   const lPit = label("Burn pit", "default");
-  lPit.position.set(46, 4, -58);
-  for (const l of [lRig, lBop, lMud, lPit]) {
+  lPit.position.set(48, 4, -62);
+  const lCellar = label("Four-slot cellar", "default");
+  lCellar.position.set(SLOTS[3] + 4, 1.5, 3);
+  for (const l of [lRig, lBop, lMud, lPit, lCellar]) {
     root.add(l);
     labels.push(l);
   }
 
+  let x0 = 0;
   return {
     root,
     world,
     labels,
-    focus: () => new THREE.Vector3(0, FLOOR + 6, 0),
+    focus: () => new THREE.Vector3(x0, FLOOR + 6, 0),
     update(a) {
       const padP = a.p("pad");
       pad.visible = padP > 0;
       pad.scale.y = Math.max(0.01, smooth(padP));
-      cellar.visible = padP >= 1;
-      conductorTop.visible = a.p("conductor") > 0;
-      conductorTop.position.y = 0.2 + 4 * (1 - smooth(a.p("conductor")));
+      conductors.visible = a.p("conductor") > 0;
+      conductors.position.y = 4 * (1 - smooth(a.p("conductor")));
       const move = a.p("movein");
       const down = a.p("rigdown");
       const out = (at: number) => 1 - smooth(seg(down, 0.35 + at * 0.55, 0.42 + at * 0.55));
@@ -271,32 +449,42 @@ export function makeLandRig(): Rig {
         obj.visible = k > 0.001;
         obj.scale.setScalar(Math.max(0.001, k));
       }
+      // Walking: the feet lift the rig a little with every step.
+      const moving = Math.abs(a.slotX - x0) > 1e-4;
+      x0 = a.slotX;
+      pkg.position.set(x0, moving ? Math.abs(Math.sin(a.t * 4)) * 0.25 : 0, 0);
       const raised = smooth(a.p("mast")) * (1 - smooth(seg(down, 0, 0.3)));
       pivot.rotation.x = (-Math.PI / 2 + 0.07) * (1 - raised);
       const bopP = a.p("bop");
       bop.visible = bopP > 0 && !a.done("tree");
-      bop.position.y = 9 * (1 - smooth(bopP));
+      bop.position.y = 0.1 + 9 * (1 - smooth(bopP));
       lBop.visible = bop.visible;
-
-      const by = a.stringIn ? 4.5 + a.blockFrac * 32 : 34;
-      block.position.y = by;
-      drillLine.position.y = by + 1.1;
-      drillLine.scale.y = Math.max(0.01, 44 - by - 1.1);
-      stand.visible = a.stringIn && raised > 0.98;
-      stand.scale.y = Math.max(0.01, by - 2.8);
-      stand.rotation.y += (a.rpm / 60) * a.dt * Math.PI * 2;
+      lBop.position.set(x0 + 3.5, 6, 3);
+      lRig.position.set(x0, FLOOR + 51, -2);
 
       const up = move >= 1 && down < 0.4;
+      drill.update(floorInput(a, a.stringIn && raised > 0.98));
       lRig.visible = lMud.visible = lPit.visible = up;
+      lCellar.visible = padP >= 1 && move < 0.05;
+
+      const linked = up && bop.visible;
+      flowline.mesh.visible = chokeline.mesh.visible = linked;
+      mudline.mesh.visible = umbilical.mesh.visible = up;
+      if (up) {
+        flowline.set(new THREE.Vector3(x0 + 0.5, 9.2, 0), new THREE.Vector3(35.4, 4.3, -5.4));
+        chokeline.set(new THREE.Vector3(x0 + 3.4, 0.8, -1.5), new THREE.Vector3(25.8, 1.5, -11.5));
+        mudline.set(new THREE.Vector3(x0 + 7.4, 0.8, -6.6), new THREE.Vector3(28, 0.75, -7));
+        umbilical.set(new THREE.Vector3(-26, 0.6, -5), new THREE.Vector3(x0 - 7.4, 7.6, -5.6), 0, 6, new THREE.Vector3(0, 0, -1));
+      }
 
       flame.intensity = a.testFlare;
       flame.update(a.dt);
       lights.update(a.night, a.alarm, a.t);
 
-      const moving = (move > 0 && move < 1) || (down > 0.4 && down < 1);
+      const hauling = (move > 0 && move < 1) || (down > 0.4 && down < 1);
       trucks.forEach((t, i) => {
-        t.visible = moving;
-        if (!moving) return;
+        t.visible = hauling;
+        if (!hauling) return;
         const p = move < 1 ? move : 1 - seg(down, 0.4, 1);
         const u = (p * 2.2 + i * 0.3) % 1;
         t.position.set(-1100 + u * 1030, 0.05, -70 + (i - 1) * 3);
@@ -307,19 +495,53 @@ export function makeLandRig(): Rig {
 }
 
 /* ------------------------------------------------------------------ */
-/* Jack-up                                                             */
+/* Offshore shared pieces                                              */
 /* ------------------------------------------------------------------ */
 
 function makeTug() {
+  const b = new Build();
+  b.geo(mat("#a3341f", { metal: 0.3, rough: 0.45 }), hullGeo(30, 10, 4.5, 0.3), 0, -2, 0);
+  b.geo(RUBBER(), hullGeo(30.6, 10.6, 0.6, 0.3), 0, 1.9, 0);
+  b.box(WHITE(), 9, 3, 7, 3, 2.5, 0);
+  b.box(WHITE(), 6, 2.4, 5.6, 3.6, 5.5, 0);
+  b.box(mat("#1c2a33", { metal: 0.6, rough: 0.12 }), 6.1, 1, 5.7, 3.6, 6.4, 0);
+  for (const s of [-1.6, 1.6]) b.cyl(YELLOW(), 0.6, 3.4, -1, 5.5, s, 0.6, 14);
+  b.cyl(DARK(), 0.1, 5, 4, 7.9, 0, 0.06, 8);
+  b.hcyl(DARK(), 0.8, 3, -8, 3.4, 0, "z", 16);
+  b.rail([[-14, 2.5, -4.6], [-1, 2.5, -4.6]], 1, WHITE());
+  b.rail([[-14, 2.5, 4.6], [-1, 2.5, 4.6]], 1, WHITE());
+  return b.done();
+}
+
+/** Multi-storey living quarters with a helideck on top. */
+function quarters(w: number, floors: number, d: number, deckR: number, lights: RigLights) {
   const g = new THREE.Group();
-  const hull = new THREE.Mesh(hullGeo(30, 10, 4.5, 0.3), mat("#c4372c", { metal: 0.3 }));
-  hull.position.y = -2;
-  g.add(hull);
-  g.add(B(10, 4, 7, mat(C.white), -2, 2.5, 0));
-  g.add(B(6, 3, 6, mat(C.white), -1, 6.5, 0));
-  g.add(Cy(0.8, 4, mat(C.dark), -6, 6.5, 0));
+  const h = floors * 3;
+  const long = windowWall(Math.round(w / 2), floors);
+  const short = windowWall(Math.round(d / 2), floors);
+  lights.walls.push(long, short);
+  const roof = mat("#c9cbc6", { metal: 0.2, rough: 0.7 });
+  const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [short, short, roof, roof, long, long]);
+  box.position.y = h / 2;
+  box.castShadow = box.receiveShadow = true;
+  g.add(box);
+  const b = new Build();
+  for (let k = 0; k <= floors; k++) b.box(k === floors ? DARK() : GRATE(), w + 1.6, 0.14, d + 1.6, 0, k * 3 - 0.1, 0);
+  for (let k = 1; k <= floors; k++) b.rail([[-w / 2 - 0.75, k * 3, d / 2 + 0.75], [w / 2 + 0.75, k * 3, d / 2 + 0.75], [w / 2 + 0.75, k * 3, -d / 2 - 0.75]], 1, WHITE());
+  b.cyl(WHITE(), 0.16, 7, -w / 2 + 1.5, h, -d / 2 + 1.5, 0.08, 8);
+  b.ball(WHITE(), 1.1, -w / 2 + 3.6, h + 1.2, -d / 2 + 2, 1, 16);
+  b.ball(WHITE(), 0.7, -w / 2 + 6, h + 0.8, -d / 2 + 2, 1, 14);
+  for (let k = 0; k < 3; k++) b.box(mat("#c8c8c2"), 1.8, 1.1, 1.4, w / 2 - 2 - k * 2.4, h, -d / 2 + 1.6);
+  g.add(b.done());
+  const deck = helideck(deckR, lights.lamps);
+  deck.position.set(0, h + 5.4, d * 0.1);
+  g.add(deck);
   return g;
 }
+
+/* ------------------------------------------------------------------ */
+/* Jack-up                                                             */
+/* ------------------------------------------------------------------ */
 
 export function makeJackup(): Rig {
   const root = new THREE.Group();
@@ -330,40 +552,70 @@ export function makeJackup(): Rig {
   root.add(hullG);
 
   const s = new THREE.Shape();
-  s.moveTo(-34, 14);
-  s.lineTo(34, 14);
-  s.lineTo(12, 74);
-  s.lineTo(-12, 74);
-  s.lineTo(-34, 14);
+  s.moveTo(-36, 14);
+  s.lineTo(36, 14);
+  s.lineTo(36, 34);
+  s.lineTo(13, 78);
+  s.lineTo(-13, 78);
+  s.lineTo(-36, 34);
+  s.lineTo(-36, 14);
   const hg = new THREE.ExtrudeGeometry(s, { depth: 7.5, bevelEnabled: false });
   hg.rotateX(-Math.PI / 2);
-  const hull = new THREE.Mesh(hg, mat("#5f6870", { metal: 0.5, rough: 0.55 }));
-  hull.castShadow = hull.receiveShadow = true;
-  hullG.add(hull);
   const H = 7.5;
-  hullG.add(B(22, 12, 15, mat(C.white, { metal: 0.2 }), 0, H, -60));
-  const heli = Cy(11, 0.6, mat("#2f3f33"), 0, H + 12, -62);
-  hullG.add(heli);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(7, 0.35, 6, 40), fresh("#f2c230", { emissive: "#f2c230", ei: 0.4 }));
-  ring.rotation.x = Math.PI / 2;
-  ring.position.set(0, H + 12.7, -62);
-  hullG.add(ring);
-  hullG.add(Cy(1.5, 11, mat(C.yellow), -26, H, -40));
-  const boom = B(1.2, 1.2, 34, mat(C.yellow), 0, 0, 0);
-  boom.position.set(-26, H + 18, -26);
-  boom.rotation.x = -0.45;
-  hullG.add(boom);
-  hullG.add(B(10, 6, 10, mat(C.rigRed), 20, H, -42));
-
-  const legPos: [number, number][] = [
-    [-26, -21],
-    [26, -21],
-    [0, -66],
+  const b = new Build();
+  b.geo(mat("#24507a", { metal: 0.45, rough: 0.5 }), hg);
+  const dg = new THREE.ExtrudeGeometry(s, { depth: 0.12, bevelEnabled: false });
+  dg.rotateX(-Math.PI / 2);
+  b.geo(mat("#5d6a61", { metal: 0.3, rough: 0.8 }), dg, 0, H, 0);
+  const edge: [number, number, number][] = [
+    [-35.7, H + 0.1, -14.3],
+    [-35.7, H + 0.1, -33.9],
+    [-12.8, H + 0.1, -77.7],
+    [12.8, H + 0.1, -77.7],
+    [35.7, H + 0.1, -33.9],
+    [35.7, H + 0.1, -14.3],
   ];
+  b.rail(edge, 1.1, WHITE());
+  for (let k = 0; k < 5; k++) b.box(mat("#1d3f60", { metal: 0.45 }), 0.2, 7, 0.5, -30 + k * 15, 0.2, -13.8);
+  // Jacking houses around each leg.
+  const legPos: [number, number][] = [
+    [-26, -23],
+    [26, -23],
+    [0, -68],
+  ];
+  for (const [x, z] of legPos)
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2;
+      const px = x + Math.cos(a) * 4.8;
+      const pz = z + Math.sin(a) * 4.8;
+      b.box(WHITE(), 2.2, 7.5, 2.2, px, H, pz, -a);
+      b.box(YELLOW(), 2.4, 0.3, 2.4, px, H + 7.5, pz, -a);
+      for (let j = 0; j < 4; j++) b.hcyl(DARK(), 0.35, 2.6, px, H + 1.2 + j * 1.6, pz, "x", 12);
+    }
+  // Engine room, mud pits, pumps, pipe deck and containers.
+  b.cabin(mat("#d9dad4"), 20, 5.5, 11, -8, H, -52, { windows: lights.glass });
+  for (const k of [-5, -2, 1]) b.cyl(DARK(), 0.45, 6, -8 + k, H + 5.5, -52, 0.45, 14);
+  b.cabin(mat("#3f6f8d"), 13, 4, 9, 12, H, -47, {});
+  mudPump(b, 14, H + 4, -46);
+  for (let i = 0; i < 5; i++) b.cabin(mat([C.rigRed, C.blue, C.yellow, "#3c7a55", C.rigRed][i], { metal: 0.3 }), 6, 2.6, 2.4, 25, H, -33 - i * 2.7, {});
+  pipesOnRack(b, mat("#6f665c", { metal: 0.65, rough: 0.45 }), -23, H + 0.4, -38, 26, 4, 0.11, 10);
+  lifeboat(b, 22, H, -62, 1);
+  lifeboat(b, -24, H, -56, -1);
+  b.person(-14, H + 0.1, -18, 0.7);
+  b.person(-12.5, H + 0.1, -17, -2);
+  b.person(20, H + 0.1, -28, 1.8, mat("#25476f", { metal: 0, rough: 0.8 }), WHITE());
+  hullG.add(b.done());
+  const lq = quarters(24, 4, 13, 11, lights);
+  lq.position.set(0, H, -82);
+  hullG.add(lq);
+  const cr = [crane(34, 0.55), crane(30, 0.75)];
+  cr[0].group.position.set(-33, H, -30);
+  cr[1].group.position.set(33, H, -30);
+  hullG.add(cr[0].group, cr[1].group);
+
   const legs = legPos.map(([x, z]) => {
     const g = new THREE.Group();
-    const leg = triLeg(7, 172, 34, mat(C.yellow, { metal: 0.5, rough: 0.5 }), 0.5);
-    g.add(leg);
+    g.add(triLeg(7, 172, 34, mat(C.yellow, { metal: 0.45, rough: 0.5 }), 0.42));
     const can = new THREE.Mesh(new THREE.ConeGeometry(6, 4, 12), mat("#7d6d2a", { metal: 0.4 }));
     can.rotation.x = Math.PI;
     can.position.y = 1.8;
@@ -373,57 +625,86 @@ export function makeJackup(): Rig {
     return g;
   });
 
-  // Cantilever with the drilling package.
+  // Cantilever with the drilling package. It slides out, then sideways from slot to slot.
   const cant = new THREE.Group();
   hullG.add(cant);
-  const red = mat(C.rigRed, { metal: 0.45, rough: 0.5 });
-  cant.add(B(20, 5, 36, red, 0, H, -16));
-  cant.add(B(14, 6, 14, mat(C.steel, { metal: 0.6 }), 0, H + 5, 0));
   const floorLocal = H + 11;
-  const derrick = lattice(10, 3.2, 48, 12, mat(C.white, { metal: 0.5, rough: 0.45 }), 0.45);
-  derrick.position.y = floorLocal;
-  cant.add(derrick);
-  cant.add(B(4, 2, 4, mat(C.white), 0, floorLocal + 48, 0));
-  cant.add(B(6, 3, 4.5, mat(C.white), 8.5, floorLocal, -4));
-  lights.beaconAt(10.5, floorLocal + 3.4, -3, cant);
-  for (let y = 6; y < 48; y += 6) {
-    lights.lamp(-3.5, floorLocal + y, 3.5, false, cant);
-    lights.lamp(3.5, floorLocal + y, 3.5, false, cant);
+  const cb = new Build();
+  const red = mat("#b4362a", { metal: 0.4, rough: 0.5 });
+  for (const x of [-8.5, 8.5]) {
+    cb.box(red, 1.1, 4.8, 42, x, H + 0.2, -15);
+    for (let z = -34; z < 5; z += 3) cb.box(red, 1.5, 4.8, 0.2, x, H + 0.2, z);
   }
-  lights.lamp(0, floorLocal + 50.5, 0, true, cant);
+  for (let z = -34; z < 6; z += 4) cb.box(red, 17, 0.6, 0.6, 0, H + 3.8, z);
+  cb.box(GRATE(), 17, 0.12, 26, 0, H + 5, -22);
+  cb.rail([[-8.8, H + 5.1, -35], [-8.8, H + 5.1, -9]]);
+  cb.rail([[8.8, H + 5.1, -9], [8.8, H + 5.1, -35]]);
+  // Substructure and BOP deck below the floor.
+  for (const x of [-7, 7]) for (const z of [-6.5, 6]) cb.box(WHITE(), 0.9, 6, 0.9, x, H + 4.9, z);
+  for (const x of [-7, 7]) {
+    cb.beam(WHITE(), [x, H + 5, -6.5], [x, H + 10.6, 6], 0.35);
+    cb.beam(WHITE(), [x, H + 5, 6], [x, H + 10.6, -6.5], 0.35);
+  }
+  cb.box(GRATE(), 14.5, 0.14, 13, 0, H + 4.9, 0);
+  cb.stairs([10.2, H + 5, -12], [8, floorLocal - 0.2, -5.4], 1);
+  cb.cabin(WHITE(), 7, 3, 3, -4.6, H + 5.1, -14, { windows: lights.glass });
+  for (const x of [-3.5, 0, 3.5]) shaker(cb, x, H + 5.1, -20);
+  gasBuster(cb, 7, H + 5.1, -18);
+  chokeManifold(cb, 4.5, H + 5.1, -12.4);
+  pipesOnRack(cb, mat("#5f6e62", { metal: 0.55, rough: 0.5 }), 0, H + 5.3, -29, 24, 3, 0.2, 11);
+  cant.add(cb.done());
+  const drill = new DrillPackage(
+    { kind: "derrick", height: 48, floorW: 15.5, floorD: 14, paint: mat("#e2e2dc", { metal: 0.4, rough: 0.42 }), accent: mat("#b4362a", { metal: 0.4 }) },
+    lights,
+  );
+  drill.tower.position.y = drill.floor.position.y = floorLocal;
+  cant.add(drill.tower, drill.floor);
+  const bop = bopStack(0);
+  bop.scale.setScalar(0.62);
+  bop.position.y = H + 4.6;
+  cant.add(bop);
   lights.lamp(-12, H + 6, -20, true, hullG);
   lights.lamp(12, H + 6, -50, true, hullG);
-  const block = new THREE.Group();
-  block.add(B(2, 2.4, 1.8, mat(C.yellow, { metal: 0.5 }), 0, 0, 0));
-  block.add(B(1.5, 3, 1.4, mat(C.orange), 0, -3, 0));
-  cant.add(block);
-  const standGeo = new THREE.CylinderGeometry(0.22, 0.22, 1, 8);
-  standGeo.translate(0, 0.5, 0);
-  const stand = new THREE.Mesh(standGeo, mat("#7e868e", { metal: 0.8 }));
-  stand.position.y = floorLocal;
-  cant.add(stand);
   const flame = new Flame(300, 1.4);
   flame.lean.set(0.6, 0, 0.1);
   const boomFlare = new THREE.Group();
-  boomFlare.add(B(30, 0.8, 0.8, mat(C.steel), 15, 0, 0));
-  flame.object.position.set(30, 0.6, 0);
+  const fb = new Build();
+  for (const [y, z] of [
+    [0.6, 0],
+    [-0.5, 0.6],
+    [-0.5, -0.6],
+  ])
+    fb.rod(WHITE(), [0, y, z], [30, y * 0.4, z * 0.4], 0.12, 6);
+  for (let k = 0; k < 12; k++) {
+    const u = k / 12;
+    const w = (k + 1) / 12;
+    const f = 1 - u * 0.6;
+    const f2 = 1 - w * 0.6;
+    fb.rod(WHITE(), [u * 30, 0.6 * f, 0], [w * 30, -0.5 * f2, 0.6 * f2], 0.05, 4);
+    fb.rod(WHITE(), [u * 30, 0.6 * f, 0], [w * 30, -0.5 * f2, -0.6 * f2], 0.05, 4);
+    fb.rod(WHITE(), [u * 30, -0.5 * f, 0.6 * f], [w * 30, -0.5 * f2, -0.6 * f2], 0.05, 4);
+  }
+  fb.cyl(STEEL(), 0.4, 1.2, 30, -0.2, 0, 0.25, 12);
+  boomFlare.add(fb.done());
+  flame.object.position.set(30, 0.9, 0);
   boomFlare.add(flame.object);
-  boomFlare.position.set(34, H + 4, -18);
+  boomFlare.position.set(36, H + 2, -18);
   boomFlare.rotation.y = 0.3;
   hullG.add(boomFlare);
 
   // Conductor from seabed to the cantilever, in world space at the well.
-  const conductorGeo = new THREE.CylinderGeometry(0.9, 0.9, 1, 14);
+  const conductorGeo = new THREE.CylinderGeometry(0.7, 0.7, 1, 20);
   conductorGeo.translate(0, -0.5, 0);
   const conductor = new THREE.Mesh(conductorGeo, mat(C.darkSteel, { metal: 0.8, rough: 0.4 }));
+  conductor.castShadow = true;
   world.add(conductor);
 
   const tug = makeTug();
-  const towLine = new THREE.Mesh(new THREE.BoxGeometry(1, 0.25, 0.25), mat("#dddddd"));
+  const towLine = new THREE.Mesh(new THREE.BoxGeometry(1, 0.12, 0.12), mat("#dddddd"));
   world.add(tug, towLine);
 
   const lRig = label("Jack-up rig", "accent");
-  lRig.position.set(0, 80, -40);
+  lRig.position.set(0, 86, -40);
   root.add(lRig);
   labels.push(lRig);
   const lCond = label('30" conductor', "default");
@@ -431,11 +712,12 @@ export function makeJackup(): Rig {
   labels.push(lCond);
 
   let floorWorld = 0;
+  let x0 = 0;
   return {
     root,
     world,
     labels,
-    focus: () => new THREE.Vector3(0, floorWorld + 6, -6),
+    focus: () => new THREE.Vector3(x0, floorWorld + 6, -2),
     update(a) {
       const started = a.stage !== "survey" && a.stage !== "plan";
       const down = a.p("rigdown");
@@ -454,26 +736,26 @@ export function makeJackup(): Rig {
       const legBottom = THREE.MathUtils.lerp(transit, pinned, legDown);
       legs.forEach((l) => (l.position.y = legBottom));
 
-      cant.position.z = THREE.MathUtils.lerp(-14, 0, smooth(a.p("cantilever")) * (1 - smooth(seg(down, 0, 0.2))));
+      x0 = a.slotX;
+      const outK = smooth(a.p("cantilever")) * (1 - smooth(seg(down, 0, 0.2)));
+      cant.position.set(x0 * outK, 0, THREE.MathUtils.lerp(-16, 0, outK));
       floorWorld = hullBottom + floorLocal;
-
-      const by = a.stringIn ? 4.5 + a.blockFrac * 34 : 36;
-      block.position.y = floorLocal + by;
-      stand.visible = a.stringIn && a.p("cantilever") >= 1;
-      stand.scale.y = Math.max(0.01, by - 3);
-      stand.rotation.y += (a.rpm / 60) * a.dt * Math.PI * 2;
+      drill.update(floorInput(a, a.stringIn && a.p("cantilever") >= 1));
+      bop.visible = a.p("cantilever") >= 1 && !a.done("tree") && down < 0.05;
+      cr[0].slew.rotation.y = Math.sin(a.t * 0.06) * 1.1 + 1.6;
+      cr[1].slew.rotation.y = Math.sin(a.t * 0.05 + 2) * 0.9 - 1.8;
 
       const cond = a.p("cantilever");
-      conductor.visible = cond > 0.5 && down < 0.2;
-      conductor.position.set(0, floorWorld, 0);
-      conductor.scale.y = Math.max(0.01, (floorWorld - a.seabedY) * smooth(seg(cond, 0.5, 1)));
+      conductor.visible = cond > 0.5 && down < 0.2 && a.p("skid") === 0;
+      const top = hullBottom + H + 4.6;
+      conductor.position.set(x0, top, 0);
+      conductor.scale.y = Math.max(0.01, (top - a.seabedY) * smooth(seg(cond, 0.5, 1)));
       lCond.visible = conductor.visible;
-      lCond.position.set(2, (floorWorld + a.seabedY) / 2, 2);
+      lCond.position.set(x0 + 2, (floorWorld + a.seabedY) / 2, 2);
 
       const towing = (tow > 0 && tow < 1) || (down > 0.55 && down < 1);
       tug.visible = towLine.visible = towing || (started && tow === 0);
       tug.position.set(x + 140, 0, -40);
-      tug.rotation.y = 0;
       towLine.position.set(x + 70, 2, -40);
       towLine.scale.x = 100;
 
@@ -494,75 +776,105 @@ export function makeSemisub(): Rig {
   const world = new THREE.Group();
   const labels: THREE.Object3D[] = [];
   const lights = new RigLights();
-  const hullMat = mat("#c9a227", { metal: 0.5, rough: 0.5 });
-  const pontMat = mat("#7f2a22", { metal: 0.4, rough: 0.6 });
-  for (const sx of [-1, 1]) {
-    root.add(B(12, 9, 104, pontMat, sx * 32, 0, 0));
-    for (const sz of [-1, 1]) root.add(Cy(6.2, 27, hullMat, sx * 32, 9, sz * 38));
-    root.add(Cy(2, 26, hullMat, sx * 32, 9, 0));
-  }
-  root.add(B(84, 10, 90, mat("#d9d7cf", { metal: 0.3, rough: 0.55 }), 0, 36, 0));
+  const hullMat = mat("#d0a51f", { metal: 0.4, rough: 0.45 });
+  const pontMat = mat("#7f2a22", { metal: 0.35, rough: 0.6 });
   const deckTop = 46;
-  root.add(B(26, 14, 18, mat(C.white, { metal: 0.2 }), -24, deckTop, 30));
-  const heli = Cy(12, 0.6, mat("#2f3f33"), -24, deckTop + 14, 32);
-  root.add(heli);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(7.5, 0.35, 6, 40), fresh("#f2c230", { emissive: "#f2c230", ei: 0.4 }));
-  ring.rotation.x = Math.PI / 2;
-  ring.position.set(-24, deckTop + 14.7, 32);
-  root.add(ring);
-  for (const [x, z] of [
-    [34, 36],
-    [-34, -36],
-  ]) {
-    root.add(Cy(1.6, 12, mat(C.yellow), x, deckTop, z));
-    const boom = B(1.2, 1.2, 36, mat(C.yellow), 0, 0, 0);
-    boom.position.set(x, deckTop + 20, z - Math.sign(z) * 14);
-    boom.rotation.x = Math.sign(z) * 0.5;
-    root.add(boom);
+  const b = new Build();
+  for (const sx of [-1, 1]) {
+    // Pontoon with rounded ends, columns with fender strakes and draft marks, braces.
+    b.box(pontMat, 13, 9, 92, sx * 32, 0, 0);
+    for (const sz of [-1, 1]) b.cyl(pontMat, 6.5, 9, sx * 32, 0, sz * 46, 6.5, 28);
+    for (const sz of [-1, 1]) {
+      b.cyl(hullMat, 6.4, 27, sx * 32, 9, sz * 36, 6.4, 32);
+      b.cyl(mat("#7f2a22", { metal: 0.35 }), 6.46, 9, sx * 32, 9, sz * 36, 6.46, 32);
+      for (let k = 0; k < 9; k++) b.box(WHITE(), 0.5, 0.25, 0.06, sx * 32, 18.5 + k * 1.8, sz * 36 + 6.42);
+      b.ladder(sx * 32 + sx * 3, 18, sz * 36 + 5.8, 18, 1);
+      b.box(DARK(), 2.2, 2.4, 2.6, sx * 38.6, 12, sz * 36);
+    }
+    b.cyl(hullMat, 2.1, 26, sx * 32, 9, 0, 2.1, 20);
   }
-  root.add(B(20, 6, 24, mat(C.rigRed), 22, deckTop, -18));
-  root.add(B(16, 4, 16, mat(C.steel, { metal: 0.6 }), 0, deckTop, 0));
+  for (const z of [-36, 36]) b.hcyl(hullMat, 1.5, 52, 0, 13, z, "x", 18);
+  for (const sx of [-1, 1]) for (const z of [-36, 36]) b.rod(hullMat, [sx * 27, 14, z], [0, 36, z], 1, 14);
+  // Upper hull with stiffeners and a moonpool.
+  const deckM = mat("#dedcd4", { metal: 0.25, rough: 0.5 });
+  b.box(deckM, 88, 10, 38, 0, 36, 28);
+  b.box(deckM, 88, 10, 38, 0, 36, -28);
+  b.box(deckM, 34, 10, 18, -27, 36, 0);
+  b.box(deckM, 34, 10, 18, 27, 36, 0);
+  for (let x = -42; x <= 42; x += 6) for (const z of [47.1, -47.1]) b.box(deckM, 0.35, 9.4, 0.3, x, 36.3, z);
+  b.box(mat("#c23a24", { metal: 0.3 }), 88.3, 1.4, 94.3, 0, 41, 0);
+  b.box(mat("#5d6a61", { metal: 0.3, rough: 0.8 }), 88, 0.12, 38, 0, deckTop, 28);
+  b.box(mat("#5d6a61", { metal: 0.3, rough: 0.8 }), 88, 0.12, 38, 0, deckTop, -28);
+  b.rail([[-43.8, deckTop, 46.8], [43.8, deckTop, 46.8], [43.8, deckTop, -46.8], [-43.8, deckTop, -46.8], [-43.8, deckTop, 46.8]], 1.1, WHITE());
+  // Riser and pipe decks, engine house, mud module, containers, lifeboats, thrusters' power packs.
+  for (let i = 0; i < 7; i++) {
+    b.hcyl(mat("#d9822b", { metal: 0.2, rough: 0.6 }), 0.62, 18, 22 + i * 1.5, deckTop + 1.1, 20, "z", 16);
+    for (const z of [11, 29]) b.hcyl(STEEL(), 0.85, 0.35, 22 + i * 1.5, deckTop + 1.1, z, "z", 16);
+  }
+  pipesOnRack(b, mat("#6f665c", { metal: 0.65, rough: 0.45 }), 26, deckTop + 0.4, -22, 34, 5, 0.11, 13);
+  pipesOnRack(b, mat("#5f6e62", { metal: 0.55, rough: 0.5 }), 36.5, deckTop + 0.4, -22, 14, 4, 0.2, 12);
+  b.cabin(mat("#d9dad4"), 26, 6, 13, 20, deckTop, -39, { windows: lights.glass });
+  for (const k of [-6, -2, 2, 6]) b.cyl(DARK(), 0.55, 7, 20 + k, deckTop + 6, -40, 0.55, 14);
+  b.cabin(mat("#3f6f8d"), 18, 5, 11, -27, deckTop, -18, {});
+  mudPump(b, -26, deckTop + 5, -17);
+  for (const x of [-32, -28.4, -24.8]) shaker(b, x, deckTop + 5, -21);
+  gasBuster(b, -17, deckTop, -24);
+  chokeManifold(b, -24, deckTop, -8);
+  accumulator(b, -30, deckTop, -8);
+  for (let i = 0; i < 8; i++) b.cabin(mat([C.rigRed, C.blue, C.yellow, "#3c7a55"][i % 4], { metal: 0.3 }), 6, 2.6, 2.4, 14 + Math.floor(i / 4) * 7, deckTop, 35 + (i % 4) * 2.7, {});
+  lifeboat(b, -34, deckTop, 45, 1);
+  lifeboat(b, -22, deckTop, 45, 1);
+  lifeboat(b, 30, deckTop, -45.5, -1);
+  // Moonpool substructure under the floor.
+  for (const x of [-7.5, 7.5]) for (const z of [-7, 7]) b.box(hullMat, 1, 8, 1, x, deckTop - 4, z);
+  b.stairs([13.5, deckTop, 8], [8.4, deckTop + 3.8, 5.5], 1.2);
+  b.person(12, deckTop + 0.1, 14, 2.4);
+  b.person(13.4, deckTop + 0.1, 14.8, -1.4, mat("#25476f", { metal: 0, rough: 0.8 }), WHITE());
+  b.person(-12, deckTop + 0.1, 10, 1);
+  root.add(b.done());
+  const lq = quarters(30, 5, 16, 12, lights);
+  lq.position.set(-25, deckTop, 29);
+  root.add(lq);
+  const cr = [crane(38, 0.5), crane(38, 0.6)];
+  cr[0].group.position.set(38, deckTop, 32);
+  cr[1].group.position.set(-39, deckTop, -38);
+  root.add(cr[0].group, cr[1].group);
+
   const floorLocal = deckTop + 4;
-  const derrick = lattice(13, 4, 60, 15, mat(C.white, { metal: 0.5 }), 0.5);
-  derrick.position.y = floorLocal;
-  root.add(derrick);
-  root.add(B(5, 2.4, 5, mat(C.white), 0, floorLocal + 60, 0));
-  root.add(B(7, 3, 5, mat(C.white), 10, floorLocal, -6));
-  lights.beaconAt(12, floorLocal + 3.5, -5, root);
-  for (let y = 6; y < 60; y += 6) {
-    lights.lamp(-4.5, floorLocal + y, 4.5, false, root);
-    lights.lamp(4.5, floorLocal + y, 4.5, false, root);
-  }
-  lights.lamp(0, floorLocal + 63, 0, true, root);
-  lights.lamp(30, deckTop + 2, 30, true, root);
-  lights.lamp(-30, deckTop + 2, -30, true, root);
-  const block = new THREE.Group();
-  block.add(B(2.2, 2.6, 2, mat(C.yellow, { metal: 0.5 }), 0, 0, 0));
-  block.add(B(1.6, 3.2, 1.5, mat(C.orange), 0, -3.2, 0));
-  root.add(block);
-  const standGeo = new THREE.CylinderGeometry(0.24, 0.24, 1, 8);
-  standGeo.translate(0, 0.5, 0);
-  const stand = new THREE.Mesh(standGeo, mat("#7e868e", { metal: 0.8 }));
-  stand.position.y = floorLocal;
-  root.add(stand);
+  const drill = new DrillPackage(
+    { kind: "derrick", height: 56, floorW: 17.5, floorD: 15.5, paint: mat("#e2e2dc", { metal: 0.4, rough: 0.42 }), accent: mat("#c23a24", { metal: 0.4 }) },
+    lights,
+  );
+  drill.tower.position.y = drill.floor.position.y = floorLocal;
+  root.add(drill.tower, drill.floor);
+  lights.lamp(30, deckTop + 4, 34, true, root);
+  lights.lamp(-30, deckTop + 4, -30, true, root);
   const flame = new Flame(320, 1.5);
   const boomFlare = new THREE.Group();
-  boomFlare.add(B(36, 0.9, 0.9, mat(C.steel), 18, 0, 0));
-  flame.object.position.set(36, 0.6, 0);
+  boomFlare.add(B(36, 0.35, 0.35, WHITE(), 18, 0.6, 0), B(36, 0.35, 0.35, WHITE(), 18, -0.6, 0.6), B(36, 0.35, 0.35, WHITE(), 18, -0.6, -0.6));
+  for (let k = 0; k < 14; k++) boomFlare.add(B(0.2, 1.4, 1.4, WHITE(), 1 + k * 2.6, -0.6, 0));
+  flame.object.position.set(36, 0.9, 0);
   boomFlare.add(flame.object);
-  boomFlare.position.set(42, 40, 20);
+  boomFlare.position.set(44, 43, 20);
   boomFlare.rotation.y = -0.4;
   root.add(boomFlare);
 
-  // Riser and subsea BOP (world space at the well).
-  const riserGeo = new THREE.CylinderGeometry(1.1, 1.1, 1, 14);
+  // Riser with buoyancy modules, telescopic joint and subsea BOP (world space at the well).
+  const riserGeo = new THREE.CylinderGeometry(0.75, 0.75, 1, 20);
   riserGeo.translate(0, -0.5, 0);
-  const riser = new THREE.Mesh(riserGeo, mat("#c7c9cc", { metal: 0.7, rough: 0.35 }));
+  const riser = new THREE.Mesh(riserGeo, mat("#d9822b", { metal: 0.2, rough: 0.6 }));
   world.add(riser);
-  const bop = new THREE.Group();
-  bop.add(B(7, 11, 7, mat(C.yellow, { metal: 0.5 }), 0, 0, 0));
-  bop.add(B(4.5, 6, 4.5, mat("#b8321f"), 0, 1, 0));
-  bop.add(B(5, 3.5, 5, mat(C.yellow), 0, 11, 0));
+  const kl = [-0.95, 0.95].map((x) => {
+    const g = new THREE.CylinderGeometry(0.12, 0.12, 1, 8);
+    g.translate(x, -0.5, 0);
+    const m = new THREE.Mesh(g, STEEL());
+    world.add(m);
+    return m;
+  });
+  const couplings = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.05, 1.05, 0.5, 20), STEEL(), 16);
+  couplings.frustumCulled = false;
+  world.add(couplings);
+  const bop = subseaBop();
   world.add(bop);
   const lBop = label("Subsea BOP", "default");
   lBop.position.set(6, 8, 4);
@@ -584,7 +896,7 @@ export function makeSemisub(): Rig {
       [-32, -38],
       [-32, 38],
     ][Math.floor(((a + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 2)) % 4];
-    fair.push(new THREE.Vector3(col[0], 12, col[1]));
+    fair.push(new THREE.Vector3(col[0] * 1.2, 12, col[1]));
     anchors.push(new THREE.Vector3(Math.cos(a) * 620, 0, Math.sin(a) * 620));
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(33 * 3), 3));
@@ -592,7 +904,7 @@ export function makeSemisub(): Rig {
     l.frustumCulled = false;
     lines.push(l);
     world.add(l);
-    const anchor = B(6, 3, 6, mat(C.darkSteel), anchors[i].x, 0, anchors[i].z);
+    const anchor = Cy(0.5, 6, mat(C.darkSteel), anchors[i].x, 0, anchors[i].z);
     anchor.userData.anchor = true;
     world.add(anchor);
   }
@@ -601,30 +913,33 @@ export function makeSemisub(): Rig {
   world.add(...tugs);
 
   const lRig = label("Semi-submersible", "accent");
-  lRig.position.set(0, floorLocal + 70, 0);
+  lRig.position.set(0, floorLocal + 66, 0);
   root.add(lRig);
   labels.push(lRig);
 
   let floorWorld = 0;
+  let x0 = 0;
+  const m4 = new THREE.Matrix4();
   return {
     root,
     world,
     labels,
-    focus: () => new THREE.Vector3(0, floorWorld + 6, 0),
+    focus: () => new THREE.Vector3(x0, floorWorld + 6, 0),
     update(a) {
       const started = a.stage !== "survey" && a.stage !== "plan";
       const down = a.p("rigdown");
       root.visible = started && down < 1;
       const tow = a.p("tow");
-      let x = THREE.MathUtils.lerp(-1200, 0, smooth(tow));
-      if (down > 0) x = THREE.MathUtils.lerp(0, 1300, smooth(seg(down, 0.6, 1)));
+      x0 = a.slotX;
+      let x = THREE.MathUtils.lerp(-1200, x0, smooth(tow));
+      if (down > 0) x = THREE.MathUtils.lerp(x0, 1300, smooth(seg(down, 0.6, 1)));
       const ballast = smooth(a.p("ballast")) * (1 - smooth(seg(down, 0.45, 0.6)));
       const y = THREE.MathUtils.lerp(-7, -25, ballast) + Math.sin(a.t * 0.6) * (0.5 - ballast * 0.35);
       root.position.set(x, y, 0);
       root.rotation.z = Math.sin(a.t * 0.45) * 0.006;
       floorWorld = y + floorLocal;
 
-      for (const o of world.children) if (o.userData.anchor) o.position.y = a.seabedY;
+      for (const o of world.children) if (o.userData.anchor) o.position.y = a.seabedY + 2;
       const moor = a.p("moor") * (1 - smooth(seg(down, 0.2, 0.45)));
       lines.forEach((l, i) => {
         const pos = l.geometry.attributes.position as THREE.BufferAttribute;
@@ -633,30 +948,37 @@ export function makeSemisub(): Rig {
         an.y = a.seabedY;
         for (let k = 0; k <= 32; k++) {
           const u = k / 32;
-          const p = new THREE.Vector3().lerpVectors(f, an, u);
-          p.y = THREE.MathUtils.lerp(f.y, an.y, Math.pow(u, 0.55));
-          pos.setXYZ(k, p.x, p.y, p.z);
+          pos.setXYZ(k, f.x + (an.x - f.x) * u, THREE.MathUtils.lerp(f.y, an.y, Math.pow(u, 0.55)), f.z + (an.z - f.z) * u);
         }
         pos.needsUpdate = true;
         l.geometry.setDrawRange(0, Math.round(33 * moor));
         l.visible = moor > 0.01 && root.visible;
       });
 
+      // While the rig moves between slots the stack hangs clear of the wellheads.
+      const sk = a.p("skid");
+      const lift = sk > 0 && sk < 1 ? smooth(seg(sk, 0, 0.18)) * (1 - smooth(seg(sk, 0.86, 1))) * 24 : 0;
       const rp = a.p("riser") * (1 - smooth(seg(down, 0, 0.2)));
-      bop.visible = rp > 0 && root.visible;
-      const bopTop = THREE.MathUtils.lerp(floorWorld - 10, a.seabedY + 14.5, smooth(rp));
-      bop.position.set(0, bopTop - 14.5, 0);
+      bop.visible = rp > 0 && root.visible && !(a.done("tree") && sk === 0);
+      const bopTop = THREE.MathUtils.lerp(floorWorld - 10, a.seabedY + 14.5, smooth(rp)) + lift;
+      bop.position.set(x0, bopTop - 14.5, 0);
       riser.visible = bop.visible;
-      riser.position.set(0, floorWorld, 0);
+      riser.position.set(x0, floorWorld, 0);
       riser.scale.y = Math.max(0.01, floorWorld - bopTop);
+      for (const m of kl) {
+        m.visible = riser.visible;
+        m.position.copy(riser.position);
+        m.scale.y = riser.scale.y;
+      }
+      couplings.visible = riser.visible;
+      for (let k = 0; k < 16; k++) couplings.setMatrixAt(k, m4.makeTranslation(x0, floorWorld - ((k + 1) / 17) * riser.scale.y, 0));
+      couplings.instanceMatrix.needsUpdate = true;
       lRiser.visible = riser.visible && rp >= 1;
-      lRiser.position.set(3, (floorWorld + a.seabedY) / 2, 2);
+      lRiser.position.set(x0 + 3, (floorWorld + a.seabedY) / 2, 2);
 
-      const by = a.stringIn ? 5 + a.blockFrac * 40 : 42;
-      block.position.y = floorLocal + by;
-      stand.visible = a.stringIn && rp >= 1;
-      stand.scale.y = Math.max(0.01, by - 3.4);
-      stand.rotation.y += (a.rpm / 60) * a.dt * Math.PI * 2;
+      drill.update(floorInput(a, a.stringIn && rp >= 1));
+      cr[0].slew.rotation.y = Math.sin(a.t * 0.05) * 1.2 + 2.6;
+      cr[1].slew.rotation.y = Math.sin(a.t * 0.04 + 1) * 1 + 0.3;
 
       const towing = (tow >= 0 && tow < 1 && started) || (down > 0.6 && down < 1);
       tugs.forEach((t, i) => {
@@ -677,27 +999,57 @@ export function makeSemisub(): Rig {
 /* ------------------------------------------------------------------ */
 
 function makeVibroseis() {
-  const g = new THREE.Group();
-  g.add(B(3.2, 2.4, 9, mat(C.yellow, { metal: 0.4 }), 0, 1.4, -0.5));
-  g.add(B(3, 2.6, 2.8, mat(C.white), 0, 1.4, 5));
-  g.add(B(2.6, 0.35, 2.6, mat(C.dark), 0, 0.2, -0.5));
-  g.add(B(1.6, 1.6, 1.6, mat(C.darkSteel, { metal: 0.8 }), 0, 0.55, -0.5));
-  const wheel = mat("#151515", { rough: 0.9, metal: 0 });
-  for (const z of [4.5, -3.8]) for (const sx of [-1, 1]) g.add(Hc(1.1, 0.9, wheel, sx * 1.7, 1.1, z, "x", 14));
-  return g;
+  const b = new Build();
+  const body = mat("#d9a41c", { metal: 0.35, rough: 0.45 });
+  const glass = mat("#1c2a33", { metal: 0.6, rough: 0.12 });
+  b.box(DARK(), 1.5, 0.5, 9.6, 0, 1.1, 0);
+  b.box(body, 2.8, 1.5, 3, 0, 1.6, -3.2);
+  for (let k = 0; k < 6; k++) b.box(DARK(), 2.84, 0.08, 0.3, 0, 1.9 + k * 0.18, -4.6);
+  b.box(body, 2.6, 0.9, 2, 0, 1.3, 4.2);
+  b.box(body, 2.5, 1.5, 1.8, 0, 2.2, 4.1);
+  b.box(glass, 2.2, 0.9, 0.08, 0, 2.6, 5.02);
+  b.box(glass, 2.56, 0.8, 1.1, 0, 2.65, 4.2);
+  b.cyl(STEEL(), 0.12, 1.6, 1.1, 3, -2.4, 0.12, 8);
+  // Vibrator: guide columns, reaction mass and base plate.
+  for (const s of [-0.9, 0.9]) b.cyl(STEEL(), 0.14, 3, s, 0.4, 0.4, 0.14, 12);
+  b.box(RED(), 1.5, 1.2, 1.6, 0, 1.2, 0.4);
+  b.box(DARK(), 2.5, 0.25, 2.2, 0, 0.08, 0.4);
+  for (const z of [3.6, -3.4])
+    for (const sx of [-1, 1]) {
+      b.hcyl(RUBBER(), 0.95, 0.85, sx * 1.65, 0.95, z, "x", 22);
+      b.hcyl(body, 0.45, 0.06, sx * 2.1, 0.95, z, "x", 16);
+      for (let k = 0; k < 14; k++) {
+        const t = (k / 14) * Math.PI * 2;
+        b.box(RUBBER(), 0.86, 0.14, 0.2, sx * 1.65, 0.88 + Math.sin(t) * 0.95, z + Math.cos(t) * 0.95);
+      }
+    }
+  b.rail([[-1.35, 3.1, -4.6], [-1.35, 3.1, -1.8], [1.35, 3.1, -1.8], [1.35, 3.1, -4.6]], 0.8);
+  return b.done();
 }
 
 function makeSurveyVessel() {
-  const g = new THREE.Group();
-  const hull = new THREE.Mesh(hullGeo(84, 20, 9, 0.22), mat("#d9542b", { metal: 0.3, rough: 0.5 }));
-  hull.position.y = -4;
-  hull.castShadow = true;
-  g.add(hull);
-  g.add(B(26, 7, 16, mat(C.white), 18, 5, 0));
-  g.add(B(14, 4, 13, mat(C.white), 20, 12, 0));
-  g.add(Cy(0.4, 8, mat(C.dark), 20, 16, 0));
-  g.add(B(4, 10, 18, mat(C.steel, { metal: 0.6 }), -36, 5, 0));
-  return g;
+  const b = new Build();
+  b.geo(mat("#c24a24", { metal: 0.3, rough: 0.45 }), hullGeo(84, 20, 9, 0.22), 0, -4, 0);
+  b.geo(WHITE(), hullGeo(84.3, 20.3, 0.5, 0.22), 0, 4.2, 0);
+  b.geo(mat("#5d6a61", { metal: 0.3, rough: 0.8 }), hullGeo(83, 19, 0.15, 0.22), 0, 5, 0);
+  const glass = mat("#1c2a33", { metal: 0.6, rough: 0.12 });
+  for (let k = 0; k < 3; k++) {
+    const w = 26 - k * 4;
+    b.box(WHITE(), w, 3, 16 - k, 18 - k, 5 + k * 3, 0);
+    b.box(glass, w * 0.96, 0.8, 16.1 - k, 18 - k, 6.4 + k * 3, 0);
+    b.rail([[18 - k - w / 2, 8 + k * 3, 8 - k / 2], [18 - k + w / 2, 8 + k * 3, 8 - k / 2]], 1, WHITE());
+  }
+  b.box(WHITE(), 9, 3, 15, 20, 14, 0);
+  b.box(glass, 9.1, 1.3, 15.1, 20, 15.2, 0);
+  b.cyl(WHITE(), 0.35, 9, 17, 17, 0, 0.15, 10);
+  b.ball(WHITE(), 1.1, 21, 18.2, -4, 1, 16);
+  b.cyl(mat("#c24a24"), 1.6, 5, 5, 11, 0, 1.4, 18);
+  // Streamer reels and the gun deck at the stern.
+  for (let k = 0; k < 4; k++) b.hcyl(mat("#e0b020", { metal: 0.2 }), 1.9, 2.6, -14 - k * 4.6, 7.2, k % 2 ? 4 : -4, "z", 20);
+  b.box(STEEL(), 5, 7, 17, -37, 5, 0);
+  b.box(DARK(), 4, 6, 14, -37.6, 5, 0);
+  for (const z of [-7, 0, 7]) b.beam(YELLOW(), [-34, 12, z], [-43, 11, z], 0.4);
+  return b.done();
 }
 
 export type Seismic = {

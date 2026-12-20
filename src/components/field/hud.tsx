@@ -5,16 +5,22 @@ import {
   ENVS,
   FORMATIONS,
   RESERVOIR,
-  SECTIONS,
-  TD,
+  PLAN_LIST,
+  facilityOf,
   fgAt,
   formationAt,
+  geoAt,
   horizonDepth,
   liftOf,
+  padOf,
+  posAt,
   ppAt,
   progressOf,
+  sectionEnd,
+  shoeDepth,
   vogel,
   weakPoint,
+  wellTD,
   type FieldState,
   type KillSheet,
 } from "@/lib/field/model";
@@ -83,7 +89,7 @@ export function Readout({
 }
 
 /** Canvas that redraws when `version` changes, sized to its box at device pixel ratio. */
-function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, version: number) {
+export function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, version: number | string) {
   const ref = useRef<HTMLCanvasElement>(null);
   const drawRef = useRef(draw);
   useEffect(() => {
@@ -109,7 +115,7 @@ function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) =
   return ref;
 }
 
-const FONT = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+export const FONT = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
 
 function hash(x: number, y: number) {
   const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -267,14 +273,25 @@ export function SeismicPanel({ s, version }: { s: FieldState; version: number })
       }
     }
     if (spot > 0) {
-      ctx.strokeStyle = `rgba(124,244,255,${spot})`;
-      ctx.setLineDash([5, 4]);
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(W / 2, 0);
-      ctx.lineTo(W / 2, (TD / 10600) * H);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      // Planned wells. The survey grid is 320 scene units each side of the crest.
+      const bold = s.drill.plan;
+      for (const plan of PLAN_LIST) {
+        const main = plan.id === bold;
+        ctx.globalAlpha = main ? spot : spot * 0.85;
+        ctx.strokeStyle = "rgba(10,12,16,0.75)";
+        ctx.lineWidth = main ? 4 : 3;
+        for (let pass = 0; pass < 2; pass++) {
+          ctx.beginPath();
+          for (let md = 0; md <= plan.shoes[2]; md += 100) {
+            const q = posAt({ plan: plan.id, sidetracks: [] }, md);
+            ctx.lineTo(W / 2 + (q.x / 640) * W, (q.tvd / 10600) * H);
+          }
+          ctx.stroke();
+          ctx.strokeStyle = plan.color;
+          ctx.lineWidth = main ? 2.2 : 1.6;
+        }
+      }
+      ctx.globalAlpha = 1;
     }
     if (acq === 0) {
       ctx.fillStyle = "rgba(255,255,255,0.5)";
@@ -301,7 +318,10 @@ export function MudWindow({ s, version }: { s: FieldState; version: number }) {
     const x0 = 8.4;
     const x1 = 17;
     const X = (v: number) => L + ((v - x0) / (x1 - x0)) * (w - L - R);
-    const Y = (ft: number) => T + (ft / TD) * (h - T - Bm);
+    const td = wellTD(d);
+    const Y = (ft: number) => T + (ft / td) * (h - T - Bm);
+    const pp = (md: number) => ppAt(geoAt(d, md)) + (d.lens > 0 && md > d.depth - 120 && md <= d.depth ? d.lens : 0);
+    const fg = (md: number) => fgAt(geoAt(d, md));
     ctx.font = FONT;
     ctx.strokeStyle = "rgba(255,255,255,0.07)";
     ctx.fillStyle = "rgba(255,255,255,0.4)";
@@ -312,27 +332,27 @@ export function MudWindow({ s, version }: { s: FieldState; version: number }) {
       ctx.stroke();
       ctx.fillText(String(v), X(v) - 5, h - 4);
     }
-    for (let ft = 0; ft <= 9000; ft += 3000) {
+    for (let ft = 0; ft < td - 600; ft += 3000) {
       ctx.fillText(`${ft / 1000}k`, 2, Y(ft) + 3);
     }
     // Window fill.
     ctx.fillStyle = "rgba(95,224,138,0.08)";
     ctx.beginPath();
-    for (let ft = 0; ft <= TD; ft += 100) ctx.lineTo(X(ppAt(ft)), Y(ft));
-    for (let ft = TD; ft >= 0; ft -= 100) ctx.lineTo(X(fgAt(ft)), Y(ft));
+    for (let ft = 0; ft <= td; ft += 100) ctx.lineTo(X(pp(ft)), Y(ft));
+    for (let ft = td; ft >= 0; ft -= 100) ctx.lineTo(X(fg(ft)), Y(ft));
     ctx.fill();
     const line = (fn: (ft: number) => number, color: string) => {
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      for (let ft = 0; ft <= TD; ft += 50) ctx.lineTo(X(fn(ft)), Y(ft));
+      for (let ft = 0; ft <= td; ft += 50) ctx.lineTo(X(fn(ft)), Y(ft));
       ctx.stroke();
     };
-    line(ppAt, "#4aa3ff");
-    line(fgAt, "#ff6b6b");
+    line(pp, "#3987e5");
+    line(fg, "#e66767");
     // Casing shoes.
     for (let i = 0; i < d.casingSet; i++) {
-      const y = Y(SECTIONS[i].to);
+      const y = Y(sectionEnd(d, i));
       ctx.fillStyle = "#cfd3d6";
       ctx.beginPath();
       ctx.moveTo(L, y);
@@ -342,14 +362,14 @@ export function MudWindow({ s, version }: { s: FieldState; version: number }) {
     }
     // Mud weight and ECD to the bit.
     const yd = Y(d.depth);
-    ctx.strokeStyle = "#ff9a3d";
+    ctx.strokeStyle = "#f2f0ea";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(X(d.mw), T);
     ctx.lineTo(X(d.mw), yd);
     ctx.stroke();
     ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = "#ffd27a";
+    ctx.strokeStyle = "#f2f0ea";
     ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.moveTo(X(d.ecd), T);
@@ -359,24 +379,31 @@ export function MudWindow({ s, version }: { s: FieldState; version: number }) {
     // Weak point.
     const wp = weakPoint(d);
     ctx.fillStyle = "rgba(255,107,107,0.9)";
-    ctx.fillRect(X(wp) - 1, Math.max(T, Y(d.casingSet > 0 ? SECTIONS[d.casingSet - 1].to : 0)) - 3, 3, 6);
+    ctx.fillRect(X(wp) - 1, Math.max(T, Y(shoeDepth(d))) - 3, 3, 6);
     ctx.strokeStyle = "rgba(255,255,255,0.6)";
     ctx.beginPath();
     ctx.moveTo(L, yd);
     ctx.lineTo(w - R, yd);
     ctx.stroke();
     // Legend.
-    const leg: [string, string][] = [
-      ["PP", "#4aa3ff"],
-      ["FG", "#ff6b6b"],
-      ["MW", "#ff9a3d"],
-      ["ECD", "#ffd27a"],
+    const leg: [string, string, boolean][] = [
+      ["Pore", "#3987e5", false],
+      ["Frac", "#e66767", false],
+      ["Mud", "#f2f0ea", false],
+      ["ECD", "#f2f0ea", true],
     ];
-    leg.forEach(([t, c], i) => {
-      ctx.fillStyle = c;
-      ctx.fillRect(w - 128 + i * 31, T + 2, 8, 3);
-      ctx.fillStyle = "rgba(255,255,255,0.65)";
-      ctx.fillText(t, w - 118 + i * 31, T + 7);
+    leg.forEach(([t, c, dash], i) => {
+      const x = w - 168 + i * 42;
+      ctx.strokeStyle = c;
+      ctx.lineWidth = 2;
+      ctx.setLineDash(dash ? [2, 2] : []);
+      ctx.beginPath();
+      ctx.moveTo(x, T + 4);
+      ctx.lineTo(x + 10, T + 4);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(255,255,255,0.7)";
+      ctx.fillText(t, x + 13, T + 7);
     });
   }, version);
   return <canvas ref={ref} className="block h-[190px] w-full" />;
@@ -386,35 +413,38 @@ export function MudWindow({ s, version }: { s: FieldState; version: number }) {
 /* Wireline logs                                                       */
 /* ------------------------------------------------------------------ */
 
-function logValues(ft: number) {
-  const f = formationAt(ft);
+function logValues(ft: number, at: { geo: number; tvd: number }) {
+  const f = formationAt(at.geo);
   let gr = f.gr + (hash(ft * 0.07, 1) - 0.5) * 14 + Math.sin(ft * 0.05) * 6;
   let res = f.res * (0.8 + hash(ft * 0.05, 2) * 0.4);
   if (f.id === "reservoir") {
     gr = 24 + (hash(ft * 0.11, 3) - 0.5) * 10;
-    res = ft < RESERVOIR.goc ? 90 : ft < RESERVOIR.owc ? 38 : 0.7;
+    res = at.tvd < RESERVOIR.goc ? 90 : at.tvd < RESERVOIR.owc ? 38 : 0.7;
   }
   return { gr, res, lith: f };
 }
 
 export function LogPanel({ s, version }: { s: FieldState; version: number }) {
   const ref = useCanvas((ctx, w, h) => {
-    const top = 7000;
-    const base = TD;
+    const d = s.drill;
+    const base = wellTD(d);
+    const shoe = sectionEnd(d, 1);
+    const top = Math.floor((shoe - 100) / 250) * 250;
+    const at = (md: number) => posAt(d, md);
     const T = 16;
     const Y = (ft: number) => T + ((ft - top) / (base - top)) * (h - T - 4);
     const p = progressOf(s, "logs");
-    const shoe = SECTIONS[1].to;
     // Logged interval: tool runs in to TD, then logs up.
     let loggedTop = base + 1;
     if (s.done.logs) loggedTop = shoe;
-    else if (p > 0.3) loggedTop = TD - ((TD - shoe) * (p - 0.3)) / 0.7;
+    else if (p > 0.3) loggedTop = base - ((base - shoe) * (p - 0.3)) / 0.7;
     const tw = (w - 34) / 3;
     const tx = [34, 34 + tw, 34 + tw * 2];
     ctx.font = FONT;
     ctx.fillStyle = "rgba(255,255,255,0.55)";
     ["LITH", "GR 0–150", "RES 0.2–200"].forEach((t, i) => ctx.fillText(t, tx[i] + 3, 10));
-    for (let ft = 7000; ft <= base; ft += 500) {
+    const grid = base - top > 3500 ? 1000 : 500;
+    for (let ft = Math.ceil(top / grid) * grid; ft <= base; ft += grid) {
       ctx.fillStyle = "rgba(255,255,255,0.4)";
       ctx.fillText(`${(ft / 1000).toFixed(1)}k`, 2, Y(ft) + 3);
       ctx.strokeStyle = "rgba(255,255,255,0.06)";
@@ -429,40 +459,47 @@ export function LogPanel({ s, version }: { s: FieldState; version: number }) {
     }
     if (loggedTop <= base) {
       for (let ft = Math.max(top, loggedTop); ft < base; ft += 20) {
-        ctx.fillStyle = formationAt(ft).color;
+        ctx.fillStyle = formationAt(at(ft).geo).color;
         ctx.fillRect(tx[0] + 1, Y(ft), tw - 2, Y(ft + 20) - Y(ft) + 0.5);
       }
       ctx.lineWidth = 1.3;
       ctx.strokeStyle = "#5fe08a";
       ctx.beginPath();
-      for (let ft = Math.max(top, loggedTop); ft <= base; ft += 10) ctx.lineTo(tx[1] + (logValues(ft).gr / 150) * tw, Y(ft));
+      for (let ft = Math.max(top, loggedTop); ft <= base; ft += 10) ctx.lineTo(tx[1] + (logValues(ft, at(ft)).gr / 150) * tw, Y(ft));
       ctx.stroke();
       ctx.strokeStyle = "#ff6b6b";
       ctx.beginPath();
       for (let ft = Math.max(top, loggedTop); ft <= base; ft += 10) {
-        const v = (Math.log10(Math.max(0.2, logValues(ft).res)) - Math.log10(0.2)) / (Math.log10(200) - Math.log10(0.2));
+        const v = (Math.log10(Math.max(0.2, logValues(ft, at(ft)).res)) - Math.log10(0.2)) / (Math.log10(200) - Math.log10(0.2));
         ctx.lineTo(tx[2] + v * tw, Y(ft));
       }
       ctx.stroke();
     }
     if (s.done.petro) {
-      const marks: [number, string, string][] = [
+      // Net pay: reservoir rock above the water.
+      ctx.fillStyle = "rgba(57,224,125,0.16)";
+      for (let ft = top; ft < base; ft += 20) {
+        const q = at(ft);
+        if (formationAt(q.geo).id === "reservoir" && q.tvd > RESERVOIR.goc && q.tvd < RESERVOIR.owc) ctx.fillRect(34, Y(ft), w - 34, Y(ft + 20) - Y(ft));
+      }
+      // Contacts where the hole crosses them inside the reservoir.
+      for (const [c, label, color] of [
         [RESERVOIR.goc, "GOC", "#ff9a6b"],
         [RESERVOIR.owc, "OWC", "#4aa3ff"],
-      ];
-      for (const [ft, t, c] of marks) {
-        ctx.strokeStyle = c;
+      ] as const) {
+        let md = 0;
+        for (let ft = top; ft < base; ft += 10) if (at(ft).tvd < c && at(ft + 10).tvd >= c && formationAt(at(ft).geo).id === "reservoir") md = ft;
+        if (!md) continue;
+        ctx.strokeStyle = color;
         ctx.setLineDash([4, 3]);
         ctx.beginPath();
-        ctx.moveTo(34, Y(ft));
-        ctx.lineTo(w, Y(ft));
+        ctx.moveTo(34, Y(md));
+        ctx.lineTo(w, Y(md));
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = c;
-        ctx.fillText(t, w - 26, Y(ft) - 3);
+        ctx.fillStyle = "rgba(255,255,255,0.9)";
+        ctx.fillText(label, w - 22, Y(md) - 3);
       }
-      ctx.fillStyle = "rgba(57,224,125,0.14)";
-      ctx.fillRect(34, Y(RESERVOIR.goc), w - 34, Y(RESERVOIR.owc) - Y(RESERVOIR.goc));
     }
     if (loggedTop > base) {
       ctx.fillStyle = "rgba(255,255,255,0.45)";
@@ -482,14 +519,14 @@ export function LogPanel({ s, version }: { s: FieldState; version: number }) {
 export function ProdChart({ s, version }: { s: FieldState; version: number }) {
   const ref = useCanvas((ctx, w, h) => {
     const p = s.prod;
-    const env = ENVS[s.env];
+    const fac = facilityOf(s);
     const L = 34;
     const R = 30;
     const T = 8;
     const Bm = 16;
     const hist = p.history;
     const maxD = Math.max(365, hist.length ? hist[hist.length - 1].d : 0);
-    const maxQ = Math.max(env.oilCap * 1.1, ...hist.map((x) => x.o + x.w));
+    const maxQ = Math.max(fac.oilCap * 1.1, ...hist.map((x) => x.o + x.w));
     const pr0 = hist.length ? hist[0].p : p.pr;
     const X = (d: number) => L + (d / maxD) * (w - L - R);
     const Y = (q: number) => h - Bm - (q / maxQ) * (h - T - Bm);
@@ -569,6 +606,7 @@ export function MudLog({ s, version }: { s: FieldState; version: number }) {
     const T = 16;
     const span = 2400;
     const bottom = Math.max(span, d.depth + 60);
+    const rock = (md: number) => formationAt(geoAt(d, md));
     const top = bottom - span;
     const Y = (ft: number) => T + ((ft - top) / span) * (h - T - 4);
     const L = 30;
@@ -593,7 +631,7 @@ export function MudLog({ s, version }: { s: FieldState; version: number }) {
     }
     // Lithology strip.
     for (let ft = Math.max(0, top); ft < Math.min(bottom, d.depth); ft += 20) {
-      ctx.fillStyle = formationAt(ft).color;
+      ctx.fillStyle = rock(ft).color;
       ctx.fillRect(L, Y(ft), strip, Y(ft + 20) - Y(ft) + 0.5);
     }
     const vis = tr.filter((x) => x.d >= top - 40);
@@ -609,7 +647,7 @@ export function MudLog({ s, version }: { s: FieldState; version: number }) {
     curve((x) => tx[1] + c01((x.dxc - 0.4) / 1.6) * tw, "#5fd4ff");
     curve((x) => tx[2] + c01(Math.log10(Math.max(1, x.gas)) / 3) * tw, "#ff6b6b");
     // Normal compaction trend for the d-exponent, fitted to the shallow shales.
-    const sh = tr.filter((x) => x.d > 1500 && x.d < 7000 && formationAt(x.d).lith === "shale");
+    const sh = tr.filter((x) => x.d > sectionEnd(d, 0) && geoAt(d, x.d) < 7000 && rock(x.d).lith === "shale");
     if (sh.length > 8) {
       const n = sh.length;
       const mx = sh.reduce((a, x) => a + x.d, 0) / n;
@@ -845,28 +883,30 @@ function Unit({ x, y, w, h, label, sub, active, rx = 5 }: { x: number; y: number
 export function ProcessFlow({ s }: { s: FieldState }) {
   const p = s.prod;
   const env = ENVS[s.env];
+  const fac = facilityOf(s);
+  const pad = padOf(s);
   const on = p.online && !p.dead;
   const oil = on ? p.oil : 0;
   const water = on ? p.water : 0;
   const gas = on ? p.gas : 0;
-  const liquidMax = env.liquidCap;
+  const liquidMax = fac.liquidCap;
   const fmt = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v).toString());
   const onshore = s.env === "onshore";
   return (
     <svg viewBox="0 0 300 150" className="block w-full" role="img" aria-label="Process flow diagram">
       <Pipe d="M44 75 H56" rate={oil + water} color="#c9a46a" max={liquidMax} />
       <Pipe d="M92 75 H104" rate={oil + water} color="#c9a46a" max={liquidMax} />
-      <Pipe d="M164 75 H184" rate={oil} color="#39e07d" max={env.oilCap} />
+      <Pipe d="M164 75 H184" rate={oil} color="#39e07d" max={fac.oilCap} />
       <Pipe d="M134 54 V26 H184" rate={gas} color="#ffd27a" max={20} />
       <Pipe d="M134 96 V124 H184" rate={water} color="#4aa3ff" max={liquidMax} />
-      <Pipe d="M240 75 H246" rate={oil} color="#39e07d" max={env.oilCap} />
-      <Unit x={2} y={58} w={42} h={34} label={s.env === "deep" ? "Subsea" : "Well"} sub={`${Math.round(p.thp)} psi`} active={on} />
+      <Pipe d="M240 75 H246" rate={oil} color="#39e07d" max={fac.oilCap} />
+      <Unit x={2} y={58} w={42} h={34} label={pad.producers > 1 ? `${pad.producers} wells` : s.env === "deep" ? "Subsea" : "Well"} sub={`${Math.round(p.thp)} psi`} active={on} />
       <Unit x={56} y={60} w={36} h={30} label="Choke" sub={`${Math.round(p.choke)}%`} active={on} />
       <Unit x={104} y={54} w={60} h={42} rx={18} label="Separator" sub="3-phase" active={on} />
       <Unit x={184} y={58} w={56} h={34} label={onshore ? "Treater" : "Stabiliser"} sub={`${fmt(oil)} bopd`} active={oil > 0} />
       <Unit x={246} y={58} w={52} h={34} label="Storage" sub={`${Math.round((p.tank / env.storageBbl) * 100)}%`} active={p.offload > 0} />
       <Unit x={184} y={10} w={114} h={32} label={onshore ? "Fuel gas + flare" : "Fuel + reinjection"} sub={`${p.gas.toFixed(1)} MMscf/d`} active={gas > 0} />
-      <Unit x={184} y={108} w={114} h={32} label="Water treatment" sub={`${fmt(water)} bwpd`} active={water > 0} />
+      <Unit x={184} y={108} w={114} h={32} label={pad.injectors ? "Treat + inject" : "Water treatment"} sub={pad.injectors ? `${fmt(p.winj)} bwpd in` : `${fmt(water)} bwpd`} active={water > 0} />
       <text x={272} y={104} textAnchor="middle" fontSize="8.5" fill="rgba(255,255,255,0.5)">
         {p.offload > 0 ? `offloading ${Math.round(p.offload * 100)}%` : `${p.offloads} offloads`}
       </text>

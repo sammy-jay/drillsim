@@ -4,7 +4,7 @@
  * account, so a campaign can be resumed on another device.
  */
 
-import { ENVS, STAGES, initialState, restoreEventIds, grade, type Env, type FieldState } from "./model";
+import { ENVS, PLANS, STAGES, TASK, drillTotals, initialState, padOf, restoreEventIds, grade, type Env, type FieldState } from "./model";
 
 export const FIELD_KEY = "drillsim.field.v1";
 /** Per-browser layout and sound preferences (not synced). */
@@ -17,6 +17,7 @@ export type FieldRecord = {
   cash: number;
   years: number;
   kicks: number;
+  wells?: number;
   at: string;
   runs: number;
 };
@@ -62,7 +63,12 @@ export function restoreRun(raw: unknown): FieldState | null {
   if (s.speed !== 1 && s.speed !== 4 && s.speed !== 16) s.speed = 1;
   s.done = isObj(raw.done) ? (Object.fromEntries(Object.keys(raw.done).map((k) => [k, true])) as Record<string, true>) : {};
   const task = raw.task;
-  s.task = isObj(task) && typeof task.id === "string" && typeof task.t === "number" && typeof task.dur === "number" ? { id: task.id, t: task.t, dur: task.dur } : null;
+  s.task = isObj(task) && typeof task.id === "string" && typeof task.t === "number" && typeof task.dur === "number" && task.id in TASK
+      ? { id: task.id, t: task.t, dur: task.dur, ...(typeof task.ok === "boolean" ? { ok: task.ok } : {}) }
+      : null;
+  if (!(s.drill.plan in PLANS)) s.drill.plan = "vertical";
+  if (s.nextPlan && !(s.nextPlan in PLANS)) s.nextPlan = "";
+  s.wells = s.wells.filter((w) => isObj(w) && w.plan in PLANS);
   // A fresh view counter makes the camera fly to the saved view.
   s.view = { id: s.view.id, n: 1000 + Math.floor(Math.random() * 1e6) };
   s.paused = true;
@@ -110,14 +116,14 @@ export function serializeRun(s: FieldState): FieldState {
 export function recordResult(records: FieldSave["records"], s: FieldState): FieldSave["records"] {
   const g = grade(s);
   const prev = records[s.env];
-  const env = ENVS[s.env];
   const mine: FieldRecord = {
     score: g.score,
     letter: g.letter,
-    recovery: s.prod.cumOil / env.stoiip,
+    recovery: s.prod.cumOil / padOf(s).stoiip,
     cash: s.prod.cash,
     years: s.prod.day / 365,
-    kicks: s.drill.kicks,
+    kicks: drillTotals(s).kicks,
+    wells: drillTotals(s).wells,
     at: new Date().toISOString(),
     runs: (prev?.runs ?? 0) + 1,
   };

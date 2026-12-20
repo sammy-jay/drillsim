@@ -75,9 +75,9 @@ export const NAV: NavGroup[] = [
         title: "Field Life: Seismic to Production",
         short: "Field Life 3D",
         description:
-          "An immersive 3D oilfield campaign. Shoot seismic, map the trap, rig up onshore or offshore, drill through overpressure, log, complete and produce through an EPF or FPSO.",
+          "An immersive 3D oilfield campaign. Shoot seismic, map the trap, rig up onshore or offshore, drill up to four wells from one cellar, fish out what breaks, and produce through an EPF or FPSO.",
         icon: "field",
-        tags: ["Live 3D", "Onshore & offshore", "EPF / FPSO"],
+        tags: ["Live 3D", "Multi-well pad", "Fishing & sidetracks"],
       },
       {
         href: "/simulator",

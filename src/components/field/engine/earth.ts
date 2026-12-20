@@ -1,6 +1,8 @@
 import * as THREE from "three";
-import { FORMATIONS, FOLD_SIGMA, RESERVOIR, SECTIONS, foldAmp, horizonDepth, type Env } from "@/lib/field/model";
-import { B, C, Stream, fresh, halo, label, mat, rng } from "./kit";
+import { FORMATIONS, FOLD_SIGMA, RESERVOIR, foldAmp, horizonDepth, type Env } from "@/lib/field/model";
+import { FT_U } from "@/lib/field/wells";
+import { groundMaterial, scatter } from "./ground";
+import { label, rng } from "./kit";
 
 /*
  * The ground (or seabed) and a cutaway "pit" in front of the well. The back wall of the
@@ -8,7 +10,7 @@ import { B, C, Stream, fresh, halo, label, mat, rng } from "./kit";
  * compressed: DS scene units per foot below the mudline.
  */
 
-export const DS = 0.032;
+export const DS = FT_U;
 export const HALF = 320;
 export const PIT = 320;
 export const BOTTOM_FT = 10600;
@@ -64,23 +66,15 @@ export const CUT: Hole = { x0: -HALF, x1: HALF, z0: 0, z1: PIT };
  * Square grid in the XY plane (rotate the mesh -90° about X so local y = -world z),
  * with the triangles inside `hole` removed. Cell size divides the hole edges exactly.
  */
-function holedGrid(size: number, cells: number, hole: Hole, height?: (x: number, z: number) => number, color?: (x: number, z: number, h: number) => THREE.Color) {
+function holedGrid(size: number, cells: number, hole: Hole, height?: (x: number, z: number) => number) {
   const g = new THREE.PlaneGeometry(size, size, cells, cells);
   const pos = g.attributes.position as THREE.BufferAttribute;
-  const cols = color ? new Float32Array(pos.count * 3) : null;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = -pos.getY(i);
     const h = height ? height(x, z) : 0;
     pos.setZ(i, h);
-    if (cols && color) {
-      const c = color(x, z, h);
-      cols[i * 3] = c.r;
-      cols[i * 3 + 1] = c.g;
-      cols[i * 3 + 2] = c.b;
-    }
   }
-  if (cols) g.setAttribute("color", new THREE.BufferAttribute(cols, 3));
   const index = g.index!;
   const keep: number[] = [];
   for (let t = 0; t < index.count; t += 3) {
@@ -97,8 +91,9 @@ function holedGrid(size: number, cells: number, hole: Hole, height?: (x: number,
   return g;
 }
 
+/** Full sheet of water: the shader opens it over the cutaway. */
 export function oceanGeometry() {
-  return holedGrid(12000, 300, CUT);
+  return new THREE.PlaneGeometry(12000, 12000);
 }
 
 function patchGeometry() {
@@ -113,8 +108,36 @@ function patchGeometry() {
 /* ------------------------------------------------------------------ */
 
 function rgb(hex: string): [number, number, number] {
-  const c = new THREE.Color(hex);
-  return [c.r * 255, c.g * 255, c.b * 255];
+  const v = parseInt(hex.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+/** Smooth tiling noise table: painting the section needs millions of samples. */
+const NT = 256;
+let table: Float32Array | null = null;
+function noiseTable() {
+  if (table) return table;
+  const t = new Float32Array(NT * NT);
+  for (let y = 0; y < NT; y++)
+    for (let x = 0; x < NT; x++) {
+      let s = 0;
+      let amp = 0.5;
+      for (let o = 0, f = 8; o < 4; o++, f *= 2, amp *= 0.5) {
+        const u = (x / NT) * f;
+        const v = (y / NT) * f;
+        const xi = Math.floor(u);
+        const yi = Math.floor(v);
+        const a = u - xi;
+        const b = v - yi;
+        const k = (i: number, j: number) => hash((i % f) + o * 37, (j % f) + o * 91);
+        const sx = a * a * (3 - 2 * a);
+        const sy = b * b * (3 - 2 * b);
+        s += amp * ((k(xi, yi) * (1 - sx) + k(xi + 1, yi) * sx) * (1 - sy) + (k(xi, yi + 1) * (1 - sx) + k(xi + 1, yi + 1) * sx) * sy);
+      }
+      t[y * NT + x] = s / 0.9375;
+    }
+  table = t;
+  return t;
 }
 
 /**
@@ -133,60 +156,77 @@ function paintSection(W: number, H: number, rAt: (col: number) => number) {
   const img = rctx.createImageData(W, H);
   const fimg = fctx.createImageData(W, H);
   const cols = FORMATIONS.map((f) => rgb(f.color));
-  const ft = (py: number) => (py / H) * BOTTOM_FT;
   const tops = new Float32Array(FORMATIONS.length);
+  const T = noiseTable();
+  const n = (x: number, y: number) => T[((y | 0) & (NT - 1)) * NT + ((x | 0) & (NT - 1))];
+  // Smoothly interpolated version for the broad shapes.
+  const nb = (x: number, y: number) => {
+    const a = x - Math.floor(x);
+    const b = y - Math.floor(y);
+    return (n(x, y) * (1 - a) + n(x + 1, y) * a) * (1 - b) + (n(x, y + 1) * (1 - a) + n(x + 1, y + 1) * a) * b;
+  };
+  const ftPx = BOTTOM_FT / H;
+  // Everything is drawn in feet relative to the top of each layer, so bedding follows the fold.
+  const across = (2 * HALF) / DS / W;
 
   for (let x = 0; x < W; x++) {
     const r = rAt(x);
+    const xf = x * across;
     for (let k = 0; k < FORMATIONS.length; k++) tops[k] = FORMATIONS[k].top === 0 ? 0 : horizonDepth(FORMATIONS[k].top, r);
     let k = 0;
     for (let y = 0; y < H; y++) {
-      const d = ft(y);
+      const d = y * ftPx;
       while (k < FORMATIONS.length - 1 && d >= tops[k + 1]) k++;
       const f = FORMATIONS[k];
-      const topPx = (tops[k] / BOTTOM_FT) * H;
-      const yy = Math.floor(y - topPx);
-      let [cr, cg, cb] = cols[k];
-      const n = (hash(x * 0.37, y * 0.91) - 0.5) * 18;
-      let dark = 0;
-      if (yy <= 1 && k > 0) dark = 55;
-      else if (f.lith === "shale") dark = yy % 6 === 0 ? 26 : 0;
-      else if (f.lith === "sand") dark = hash(x, y) > 0.94 ? 45 : 0;
-      else if (f.lith === "lime") {
-        const row = Math.floor(yy / 9);
-        dark = yy % 9 === 0 || (x + (row % 2) * 8) % 16 === 0 ? 34 : 0;
-      } else dark = hash(x * 3.1, y * 1.7) > 0.9 ? 25 : 0;
-      cr = cr + n - dark;
-      cg = cg + n - dark;
-      cb = cb + n - dark;
+      const u = d - tops[k];
       const i = (y * W + x) * 4;
-      img.data[i] = cr;
-      img.data[i + 1] = cg;
-      img.data[i + 2] = cb;
+      // Broad beds tens to hundreds of feet thick, then thin laminae.
+      const bed = nb(xf * 0.004, u * 0.085 + k * 50);
+      const thin = n(xf * 0.012 + 90, u * 0.42);
+      const blot = nb(xf * 0.045, u * 0.13 + 130);
+      let v: number;
+      let warm = 0;
+      if (f.lith === "shale") v = 0.72 + bed * 0.36 + (thin - 0.5) * 0.5;
+      else if (f.lith === "sand") {
+        // Cross-bedded sandstone with rusty bands.
+        const cross = n(xf * 0.03 + u * 0.12, u * 0.34 - xf * 0.012);
+        v = 0.78 + bed * 0.26 + (cross - 0.5) * 0.3 + (blot - 0.5) * 0.14;
+        warm = Math.max(0, bed - 0.58) * 1.5;
+      } else if (f.lith === "lime") {
+        // Massive pale beds split by thin marl partings and the odd vug.
+        const q = (u / 170 + blot * 0.5 + bed * 0.8) % 1;
+        const parting = q < 0.06 ? 0.2 * (1 - q / 0.06) : 0;
+        v = 0.86 + blot * 0.24 + (thin - 0.5) * 0.14 - parting ;
+      } else {
+        v = 0.72 + blot * 0.42 + (bed - 0.5) * 0.3;
+        warm = Math.max(0, blot - 0.55) * 0.8;
+      }
+      const edge = k > 0 && u < 26 ? 0.8 + (u / 26) * 0.2 : 1;
+      v *= edge * (0.97 + hash(x * 0.37, y * 0.91) * 0.06);
+      let [cr, cg, cb] = cols[k];
+      if (k > 0 && u < ftPx) {
+        // Blend the first pixel of a layer with the one above: no stair steps along the contact.
+        const w = u / ftPx;
+        const [pr, pg, pb] = cols[k - 1];
+        cr = cr * w + pr * (1 - w);
+        cg = cg * w + pg * (1 - w);
+        cb = cb * w + pb * (1 - w);
+      }
+      img.data[i] = cr * v * (1 + warm * 0.25);
+      img.data[i + 1] = cg * v * (1 - warm * 0.1);
+      img.data[i + 2] = cb * v * (1 - warm * 0.35);
       img.data[i + 3] = 255;
 
       if (f.id === "reservoir") {
-        let fr = 60,
-          fg = 140,
-          fb = 255,
-          fa = 90;
-        if (d < RESERVOIR.goc) {
-          fr = 255;
-          fg = 92;
-          fb = 60;
-          fa = 165;
-        } else if (d < RESERVOIR.owc) {
-          fr = 40;
-          fg = 210;
-          fb = 95;
-          fa = 165;
-        }
-        const nearContact = Math.abs(d - RESERVOIR.owc) < 14 || Math.abs(d - RESERVOIR.goc) < 14;
-        if (nearContact) fa = 255;
-        fimg.data[i] = fr;
-        fimg.data[i + 1] = fg;
-        fimg.data[i + 2] = fb;
-        fimg.data[i + 3] = fa;
+        let c = [60, 140, 255, 48];
+        if (d < RESERVOIR.goc) c = [255, 92, 60, 165];
+        else if (d < RESERVOIR.owc) c = [40, 200, 90, 160];
+        if (Math.abs(d - RESERVOIR.owc) < 9 || Math.abs(d - RESERVOIR.goc) < 9) c[3] = 235;
+        // Fluids fill the pores unevenly.
+        fimg.data[i] = c[0];
+        fimg.data[i + 1] = c[1];
+        fimg.data[i + 2] = c[2];
+        fimg.data[i + 3] = c[3] * (0.75 + blot * 0.5);
       }
     }
   }
@@ -198,7 +238,7 @@ function paintSection(W: number, H: number, rAt: (col: number) => number) {
 function texture(c: HTMLCanvasElement) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 
@@ -225,6 +265,36 @@ function unknownTexture() {
   return texture(c);
 }
 
+/** Fine bedding and grain on the section face, so the rock stays sharp close to the bit. */
+function rockDetail(m: THREE.MeshStandardMaterial, w: number, h: number) {
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+float rHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float rNoise(vec2 p){
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(rHash(i), rHash(i + vec2(1.0, 0.0)), f.x), mix(rHash(i + vec2(0.0, 1.0)), rHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+{
+  vec2 q = vMapUv * vec2(${w.toFixed(1)}, ${h.toFixed(1)});
+  float px = length(fwidth(q));
+  float bed = rNoise(vec2(q.x * 0.05, q.y * 2.2)) * 0.6 + rNoise(vec2(q.x * 0.16, q.y * 6.5)) * 0.4;
+  float grain = rNoise(q * 9.0) * 0.6 + rNoise(q * 23.0) * 0.4;
+  float pebble = smoothstep(0.7, 0.86, rNoise(q * vec2(2.6, 4.2))) * 0.16;
+  float near = 1.0 - smoothstep(0.1, 0.6, px);
+  float mid = 1.0 - smoothstep(0.4, 2.4, px);
+  diffuseColor.rgb *= 1.0 + (bed - 0.5) * 0.5 * mid + ((grain - 0.5) * 0.5 - pebble) * near;
+}`,
+      );
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Earth                                                               */
 /* ------------------------------------------------------------------ */
@@ -249,8 +319,6 @@ export type Earth = {
   road: THREE.Mesh | null;
 };
 
-const SAVANNA = [new THREE.Color("#a58f5a"), new THREE.Color("#8e8049"), new THREE.Color("#b49a63"), new THREE.Color("#6f6f3c")];
-
 export function buildEarth(env: Env): Earth {
   const group = new THREE.Group();
   const top = seabedY(env);
@@ -273,35 +341,28 @@ export function buildEarth(env: Env): Earth {
         const far = THREE.MathUtils.smoothstep(dist, 520, 2600);
         return (fbm(x * 0.0016 + 3, z * 0.0016) - 0.45) * 260 * far + (fbm(x * 0.03, z * 0.03) - 0.5) * 0.8;
       },
-      (x, z, h) => {
-        const n = fbm(x * 0.004, z * 0.004);
-        const i = Math.min(3, Math.floor(n * 4.2));
-        const c = SAVANNA[Math.max(0, i)].clone();
-        c.offsetHSL(0, 0, (hash(x, z) - 0.5) * 0.04 + h * 0.0004);
-        return c;
-      },
     );
-    ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0 }));
+    ground = new THREE.Mesh(geo, groundMaterial("savanna"));
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     group.add(ground);
 
-    road = new THREE.Mesh(new THREE.PlaneGeometry(2400, 9), new THREE.MeshStandardMaterial({ color: "#6d6256", roughness: 1 }));
+    road = new THREE.Mesh(new THREE.PlaneGeometry(2400, 9), new THREE.MeshStandardMaterial({ color: "#a98a63", roughness: 1 }));
     road.rotation.x = -Math.PI / 2;
     road.position.set(-1260, 0.06, -70);
     road.receiveShadow = true;
     group.add(road);
     trees = buildTrees();
     group.add(trees);
+    group.add(scatter(5, 5200, { x0: -460, x1: 460, z0: -420, z1: 0 }, (x, z) => !(x > -90 && x < 390 && z > -250) && Math.abs(z + 70) > 7));
   } else {
     const geo = holedGrid(
       7200,
       180,
       CUT,
       (x, z) => (fbm(x * 0.01, z * 0.01) - 0.5) * 2.4,
-      (x, z) => new THREE.Color(env === "deep" ? "#4f5248" : "#9c916f").offsetHSL(0, 0, (fbm(x * 0.02, z * 0.02) - 0.5) * 0.08),
     );
-    seabed = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
+    seabed = new THREE.Mesh(geo, groundMaterial(env === "deep" ? "deep" : "shelf"));
     seabed.rotation.x = -Math.PI / 2;
     seabed.position.y = top;
     seabed.receiveShadow = true;
@@ -309,25 +370,29 @@ export function buildEarth(env: Env): Earth {
   }
 
   // Patch over the cutaway: opaque normally, ghosted in x-ray mode.
-  const patchMat =
-    env === "onshore"
-      ? new THREE.MeshStandardMaterial({ color: "#9e8a58", roughness: 0.97, metalness: 0, transparent: true, opacity: 1 })
-      : new THREE.MeshStandardMaterial({ color: env === "deep" ? "#4f5248" : "#9c916f", roughness: 1, transparent: true, opacity: 1 });
+  const patchMat = groundMaterial(env === "onshore" ? "savanna" : env === "deep" ? "deep" : "shelf", { transparent: true, opacity: 1 });
   const patch = new THREE.Mesh(patchGeometry(), patchMat);
   patch.position.y = top + 0.02;
   patch.receiveShadow = true;
   group.add(patch);
 
+  if (env === "onshore") {
+    // Vegetation over the cutaway disappears with it.
+    const tufts = scatter(6, 4200, { x0: -300, x1: 300, z0: 14, z1: 300 }, () => true);
+    tufts.name = "tufts";
+    patch.add(tufts);
+  }
+
   // Cross-section walls.
-  const face = paintSection(1024, 544, (col) => Math.abs((col / 1023) * 2 * HALF - HALF));
+  const face = paintSection(2048, 1088, (col) => Math.abs((col / 2047) * 2 * HALF - HALF));
   const side = paintSection(512, 544, (col) => Math.hypot(HALF, (col / 511) * PIT));
   const front = paintSection(1024, 544, (col) => Math.hypot((col / 1023) * 2 * HALF - HALF, PIT));
 
   const faceTex = texture(face.rock);
   const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, emissiveMap: faceTex, emissive: new THREE.Color("#ffffff"), emissiveIntensity: 0, roughness: 0.92, metalness: 0 });
+  rockDetail(faceMat, 2 * HALF, H);
   const faceMesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF, H), faceMat);
   faceMesh.position.set(0, top - H / 2, 0);
-  faceMesh.receiveShadow = true;
   group.add(faceMesh);
 
   const faceUnknown = new THREE.MeshBasicMaterial({ map: unknownTexture(), transparent: true, opacity: 1, depthWrite: false });
@@ -497,358 +562,3 @@ function buildTrees() {
   g.add(trunk, canopy);
   return g;
 }
-
-/* ------------------------------------------------------------------ */
-/* Wellbore on the cross-section                                       */
-/* ------------------------------------------------------------------ */
-
-export type WellView = {
-  env: Env;
-  t: number;
-  dt: number;
-  /** Drill floor height (world y) and whether a string is in the hole. */
-  floorY: number;
-  stringIn: boolean;
-  depth: number;
-  /** Bit depth (differs from hole depth while tripping). */
-  bitDepth: number;
-  section: number;
-  casingSet: number;
-  casingRun: { i: number; p: number } | null;
-  conductor: number;
-  rpm: number;
-  flow: number;
-  drilling: boolean;
-  kick: boolean;
-  losing: boolean;
-  stuck: boolean;
-  shutIn: boolean;
-  mw: number;
-  tool: number | null;
-  tubing: number;
-  perforate: number;
-  perforated: boolean;
-  production: { oil: number; wc: number } | null;
-  plannedPath: number;
-};
-
-const HOLE_R = [3.4, 2.5, 1.7];
-
-/** A unit-height box spanning y 0..-1, so scale.y = length and position.y = top. */
-function strip(w: number, d: number, m: THREE.Material) {
-  const g = new THREE.BoxGeometry(w, 1, d);
-  g.translate(0, -0.5, 0);
-  return new THREE.Mesh(g, m);
-}
-
-function stripeTexture() {
-  const c = document.createElement("canvas");
-  c.width = 8;
-  c.height = 64;
-  const ctx = c.getContext("2d")!;
-  ctx.fillStyle = "#9aa3ad";
-  ctx.fillRect(0, 0, 8, 64);
-  ctx.fillStyle = "#5c646d";
-  for (let y = 0; y < 64; y += 16) ctx.fillRect(0, y, 8, 6);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-export class WellVisual {
-  readonly group = new THREE.Group();
-  private env: Env;
-  private holes: THREE.Mesh[] = [];
-  private casings: THREE.Mesh[][] = [];
-  private cements: THREE.Mesh[][] = [];
-  private conductor: THREE.Mesh[] = [];
-  private stringFace: THREE.Mesh;
-  private stringTex: THREE.Texture;
-  private stringAir: THREE.Mesh;
-  private bit: THREE.Mesh;
-  private bitMat: THREE.MeshStandardMaterial;
-  private bitHalo: THREE.Sprite;
-  private tool: THREE.Mesh;
-  private cable: THREE.Mesh;
-  private tubing: THREE.Mesh[] = [];
-  private packer: THREE.Mesh;
-  private perfs: THREE.Mesh[] = [];
-  private perfMat: THREE.MeshBasicMaterial;
-  private flash: THREE.PointLight;
-  private mudDown: Stream;
-  private mudUp: Stream;
-  private gas: Stream;
-  private loss: Stream;
-  private oil: Stream;
-  private planned: THREE.Line;
-  private target: THREE.Mesh;
-  private view: WellView | null = null;
-
-  constructor(env: Env) {
-    this.env = env;
-    const top = seabedY(env);
-    const holeMat = new THREE.MeshStandardMaterial({ color: "#16130f", roughness: 1 });
-    const casingMat = mat(C.steel, { metal: 0.85, rough: 0.35 });
-    const cementMat = new THREE.MeshStandardMaterial({ color: "#c9c6bd", roughness: 0.95 });
-
-    for (let i = 0; i < SECTIONS.length; i++) {
-      const r = HOLE_R[i];
-      const h = strip(r * 2, 0.7, holeMat);
-      h.position.set(0, yAt(env, i === 0 ? 0 : SECTIONS[i - 1].to), 0.35);
-      h.visible = false;
-      this.holes.push(h);
-      this.group.add(h);
-      const cs: THREE.Mesh[] = [];
-      const ce: THREE.Mesh[] = [];
-      for (const sx of [-1, 1]) {
-        const c = strip(0.42, 0.9, casingMat);
-        c.position.set(sx * r * 0.8, top, 0.45);
-        c.visible = false;
-        cs.push(c);
-        const cm = strip(r * 0.2, 0.8, cementMat);
-        cm.position.set(sx * r * 0.9, top, 0.4);
-        cm.visible = false;
-        ce.push(cm);
-        this.group.add(c, cm);
-      }
-      this.casings.push(cs);
-      this.cements.push(ce);
-    }
-    for (const sx of [-1, 1]) {
-      const c = strip(0.6, 1, mat(C.darkSteel, { metal: 0.8, rough: 0.4 }));
-      c.position.set(sx * 4.3, top, 0.5);
-      c.visible = false;
-      this.conductor.push(c);
-      this.group.add(c);
-    }
-
-    this.stringTex = stripeTexture();
-    this.stringFace = strip(0.9, 1, new THREE.MeshStandardMaterial({ map: this.stringTex, metalness: 0.7, roughness: 0.4 }));
-    this.stringFace.position.z = 0.6;
-    this.group.add(this.stringFace);
-    const airGeo = new THREE.CylinderGeometry(0.35, 0.35, 1, 10);
-    airGeo.translate(0, -0.5, 0);
-    this.stringAir = new THREE.Mesh(airGeo, new THREE.MeshStandardMaterial({ map: this.stringTex, metalness: 0.7, roughness: 0.4 }));
-    this.group.add(this.stringAir);
-
-    this.bitMat = new THREE.MeshStandardMaterial({ color: "#ffb36b", emissive: new THREE.Color("#ff6a1a"), emissiveIntensity: 0, metalness: 0.6, roughness: 0.4 });
-    const bitGeo = new THREE.ConeGeometry(1, 1.6, 4);
-    bitGeo.rotateX(Math.PI);
-    bitGeo.translate(0, -0.8, 0);
-    this.bit = new THREE.Mesh(bitGeo, this.bitMat);
-    this.bit.position.z = 0.7;
-    this.group.add(this.bit);
-    this.bitHalo = halo("#ff7a2a", 12);
-    this.bitHalo.position.z = 2;
-    this.group.add(this.bitHalo);
-
-    this.tool = new THREE.Mesh(new THREE.BoxGeometry(0.8, 4, 0.8), new THREE.MeshStandardMaterial({ color: C.yellow, emissive: new THREE.Color("#ffcc33"), emissiveIntensity: 0.6 }));
-    this.tool.position.z = 0.8;
-    this.cable = strip(0.12, 0.2, new THREE.MeshBasicMaterial({ color: "#ffe08a" }));
-    this.cable.position.z = 0.8;
-    this.group.add(this.tool, this.cable);
-
-    const tubingMat = mat("#8fa99a", { metal: 0.7, rough: 0.35 });
-    for (const sx of [-1, 1]) {
-      const t = strip(0.22, 0.8, tubingMat);
-      t.position.set(sx * 0.55, top, 0.75);
-      t.visible = false;
-      this.tubing.push(t);
-      this.group.add(t);
-    }
-    this.packer = B(HOLE_R[2] * 1.6, 1.4, 0.9, mat("#c0503a", { metal: 0.4 }), 0, yAt(env, RESERVOIR.packer), 0.6);
-    this.packer.visible = false;
-    this.group.add(this.packer);
-
-    this.perfMat = new THREE.MeshBasicMaterial({ color: "#ffd27a", transparent: true, opacity: 0 });
-    for (let d = RESERVOIR.perfTop; d <= RESERVOIR.perfBase; d += 22) {
-      for (const sx of [-1, 1]) {
-        const p = new THREE.Mesh(new THREE.BoxGeometry(5, 0.25, 0.3), this.perfMat);
-        p.position.set(sx * (HOLE_R[2] + 2.3), yAt(env, d), 0.6);
-        this.perfs.push(p);
-        this.group.add(p);
-      }
-    }
-    this.flash = new THREE.PointLight("#ffcf7a", 0, 80, 1.5);
-    this.flash.position.set(0, yAt(env, (RESERVOIR.perfTop + RESERVOIR.perfBase) / 2), 6);
-    this.group.add(this.flash);
-
-    this.mudDown = new Stream(140, 1.2);
-    this.mudUp = new Stream(220, 1.3);
-    this.gas = new Stream(90, 2.2);
-    this.loss = new Stream(120, 1.6);
-    this.oil = new Stream(160, 1.4);
-    this.mudDown.color.set("#58b6ff");
-    this.mudUp.color.set("#c98a4a");
-    this.gas.color.set("#ff4d4d");
-    this.loss.color.set("#ff9a3d");
-    this.oil.color.set("#39e07d");
-    this.oil.color2 = new THREE.Color("#4aa3ff");
-    for (const s of [this.mudDown, this.mudUp, this.gas, this.loss, this.oil]) this.group.add(s.points);
-
-    // Planned path and target ring.
-    const pathGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, top, 1.2), new THREE.Vector3(0, yAt(env, 9450), 1.2)]);
-    this.planned = new THREE.Line(pathGeo, new THREE.LineDashedMaterial({ color: "#7cf4ff", dashSize: 4, gapSize: 3, transparent: true, opacity: 0 }));
-    this.planned.computeLineDistances();
-    this.group.add(this.planned);
-    this.target = new THREE.Mesh(new THREE.TorusGeometry(9, 0.6, 8, 48), new THREE.MeshBasicMaterial({ color: "#7cf4ff", transparent: true, opacity: 0 }));
-    this.target.position.set(0, yAt(env, RESERVOIR.goc + 120), 1);
-    this.group.add(this.target);
-
-    this.mudDown.setPath((u, i, out) => {
-      const v = this.view;
-      const bitY = v ? yAt(this.env, v.bitDepth) : top;
-      out.set((i % 2 ? 0.15 : -0.15), top + (bitY - top) * u, 1.1);
-    });
-    this.mudUp.setPath((u, i, out) => {
-      const v = this.view;
-      const bitY = v ? yAt(this.env, v.bitDepth) : top;
-      const y = bitY + (top - bitY) * u;
-      const d = (top - y) / DS;
-      const s = d < SECTIONS[0].to ? 0 : d < SECTIONS[1].to ? 1 : 2;
-      const r = HOLE_R[Math.min(s, v?.section ?? 0)] * (v && s < v.casingSet ? 0.6 : 0.62);
-      out.set((i % 2 ? 1 : -1) * (r - 0.15 + (i % 3) * 0.12), y, 1.1);
-    });
-    this.gas.setPath((u, i, out) => {
-      const v = this.view;
-      const bitY = v ? yAt(this.env, v.bitDepth) : top;
-      const span = v?.shutIn ? 0.25 : 1;
-      const y = bitY + (top - bitY) * u * span;
-      out.set((i % 2 ? 1 : -1) * (0.9 + Math.sin(i * 7.3 + u * 20) * 0.4), y, 1.3);
-    });
-    this.loss.setPath((u, i, out) => {
-      const v = this.view;
-      const d = v ? Math.max(v.casingSet > 0 ? SECTIONS[v.casingSet - 1].to : 200, v.depth - 600) : 0;
-      const y0 = yAt(this.env, d);
-      const a = (i / 120) * Math.PI * 2;
-      const rr = 2 + u * 22;
-      out.set(Math.cos(a) * rr * (i % 2 ? 1 : -1), y0 - Math.sin(a) * rr * 0.35, 1.2);
-    });
-    this.oil.setPath((u, i, out) => {
-      const yb = yAt(this.env, RESERVOIR.perfBase);
-      out.set((i % 2 ? 0.2 : -0.2), yb + (top - yb) * u, 1.2);
-    });
-  }
-
-  update(v: WellView) {
-    this.view = v;
-    const env = this.env;
-    const top = seabedY(env);
-    const bitY = yAt(env, v.bitDepth);
-
-    // Open hole per section.
-    for (let i = 0; i < SECTIONS.length; i++) {
-      const from = i === 0 ? 0 : SECTIONS[i - 1].to;
-      const to = Math.min(SECTIONS[i].to, v.depth);
-      const h = this.holes[i];
-      h.visible = to > from + 1;
-      if (h.visible) h.scale.y = (to - from) * DS;
-    }
-    // Conductor.
-    for (const c of this.conductor) {
-      c.visible = v.conductor > 0;
-      c.scale.y = Math.max(0.01, v.conductor * 250 * DS);
-    }
-    // Casing and cement.
-    for (let i = 0; i < SECTIONS.length; i++) {
-      const run = v.casingRun && v.casingRun.i === i ? v.casingRun.p : i < v.casingSet ? 1 : 0;
-      const len = SECTIONS[i].to * DS;
-      const pipe = Math.min(1, run / 0.6);
-      const cement = Math.max(0, (run - 0.6) / 0.4);
-      const tocFt = i === 0 ? 0 : SECTIONS[i].to * 0.55;
-      for (const c of this.casings[i]) {
-        c.visible = pipe > 0;
-        c.scale.y = Math.max(0.01, len * pipe);
-      }
-      for (const c of this.cements[i]) {
-        c.visible = cement > 0;
-        const cLen = (SECTIONS[i].to - tocFt) * DS * cement;
-        c.scale.y = Math.max(0.01, cLen);
-        c.position.y = yAt(env, SECTIONS[i].to) + cLen;
-      }
-    }
-
-    // Drill string, bit and mud.
-    const stringIn = v.stringIn;
-    this.stringFace.visible = stringIn && v.bitDepth > 1;
-    this.stringAir.visible = stringIn;
-    this.bit.visible = stringIn && v.bitDepth > 1;
-    if (stringIn) {
-      this.stringFace.position.y = top;
-      this.stringFace.scale.y = Math.max(0.01, top - bitY);
-      this.stringAir.position.y = v.floorY;
-      this.stringAir.scale.y = Math.max(0.01, v.floorY - top);
-      this.stringTex.offset.y -= (v.rpm / 60) * v.dt * (v.stuck ? 0 : 1);
-      const r = HOLE_R[Math.min(v.section, 2)] * 0.92;
-      this.bit.scale.set(r, 1, r);
-      this.bit.position.y = bitY + 1.6;
-      this.bit.rotation.y += (v.rpm / 60) * v.dt * Math.PI * 2 * (v.stuck ? 0 : 1);
-      this.bitMat.emissiveIntensity = v.stuck ? 2.4 : v.drilling ? 1.6 + Math.sin(v.t * 18) * 0.4 : 0.3;
-      this.bitMat.emissive.set(v.stuck ? "#ff2020" : "#ff6a1a");
-    }
-    this.bitHalo.visible = this.bit.visible;
-    this.bitHalo.position.y = bitY + 0.6;
-    this.bitHalo.material.color.set(v.stuck ? "#ff2a2a" : "#ff7a2a");
-    this.bitHalo.material.opacity = v.stuck ? 0.9 : v.drilling ? 0.75 + Math.sin(v.t * 18) * 0.15 : 0.25;
-    const pumping = stringIn && v.flow > 50 && !v.shutIn;
-    this.mudDown.active = this.mudUp.active = pumping && v.bitDepth > 1;
-    this.mudDown.speed = this.mudUp.speed = 0.05 + v.flow / 6000;
-    const heavy = THREE.MathUtils.clamp((v.mw - 8.6) / 4, 0, 1);
-    this.mudDown.color.setHSL(0.58 - heavy * 0.2, 0.85, 0.62);
-    this.gas.active = v.kick && stringIn;
-    this.gas.speed = v.shutIn ? 0.05 : 0.22;
-    this.loss.active = v.losing;
-    this.loss.speed = 0.25;
-    for (const s of [this.mudDown, this.mudUp, this.gas, this.loss]) s.update(v.dt);
-
-    // Wireline.
-    this.tool.visible = this.cable.visible = v.tool !== null;
-    if (v.tool !== null) {
-      const ty = yAt(env, v.tool);
-      this.tool.position.y = ty - 2;
-      this.cable.position.y = v.floorY;
-      this.cable.scale.y = Math.max(0.01, v.floorY - ty);
-    }
-
-    // Completion.
-    const tubeLen = (top - yAt(env, RESERVOIR.packer)) * v.tubing;
-    for (const t of this.tubing) {
-      t.visible = v.tubing > 0;
-      t.scale.y = Math.max(0.01, tubeLen);
-    }
-    this.packer.visible = v.tubing >= 1;
-    const flashOn = v.perforate > 0 && v.perforate < 1;
-    const shotsFired = v.perforate;
-    this.perfMat.opacity = v.perforated ? 0.85 : flashOn ? Math.min(1, shotsFired * 3) : 0;
-    this.perfMat.color.set(flashOn ? "#fff1b0" : "#ffb347");
-    for (let i = 0; i < this.perfs.length; i++) {
-      const p = this.perfs[i];
-      const reach = v.perforated ? 1 : THREE.MathUtils.clamp(shotsFired * this.perfs.length - i, 0, 1);
-      p.scale.x = Math.max(0.01, reach);
-      p.visible = reach > 0;
-    }
-    this.flash.intensity = flashOn ? (Math.sin(v.t * 40) > 0.2 ? 6000 : 400) : 0;
-
-    // Production up the tubing.
-    this.oil.active = v.production !== null && v.production.oil > 1;
-    if (v.production) {
-      this.oil.speed = 0.06 + Math.min(0.35, v.production.oil / 60000);
-      this.oil.mix = v.production.wc;
-    }
-    this.oil.update(v.dt);
-
-    // Plan overlay.
-    const pm = this.planned.material as THREE.LineDashedMaterial;
-    pm.opacity = v.plannedPath;
-    const tm = this.target.material as THREE.MeshBasicMaterial;
-    tm.opacity = v.plannedPath * (0.6 + Math.sin(v.t * 3) * 0.3);
-    this.target.rotation.z = v.t * 0.4;
-  }
-}
-
-export function setLabelsVisible(objs: THREE.Object3D[], on: boolean) {
-  for (const o of objs) o.visible = on;
-}
-
-export { fresh };

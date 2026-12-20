@@ -3,12 +3,16 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { Sky } from "three/addons/objects/Sky.js";
 import { Water } from "three/addons/objects/Water.js";
-import { ENVS, RESERVOIR, SECTIONS, TD, progressOf, testRate, type Env, type FieldState, type ViewId } from "@/lib/field/model";
-import { BOTTOM_FT, DS, HALF, PIT, WellVisual, buildEarth, oceanGeometry, seabedY, yAt, type Earth } from "./earth";
+import { ENVS, PLANS, PLAN_LIST, RESERVOIR, openPlans, posAt, progressOf, testRate, wellName, wellTD, type Env, type FieldState, type PlanId, type ViewId } from "@/lib/field/model";
+import { BOTTOM_FT, DS, HALF, PIT, buildEarth, oceanGeometry, seabedY, yAt, type Earth } from "./earth";
 import { Wavefronts, makeJackup, makeLandRig, makeSeismic, makeSemisub, type Rig, type Seismic } from "./rigs";
 import { makeEPF, makeOffshoreFacility, type Facility } from "./facilities";
 import { makeTraffic, type Traffic } from "./traffic";
-import { clamp01, disposeTree, smooth } from "./kit";
+import { LightPool } from "./lights";
+import { Post } from "./post";
+import { IDLE_VIEW, WellVisual, planLine } from "./well";
+import { clamp01, disposeTree, seg, smooth } from "./kit";
+import { jarBlow, stringOps } from "@/lib/field/ops";
 
 export type CameraId = ViewId | "bit";
 
@@ -20,6 +24,10 @@ export type WorldOptions = {
   weather: "clear" | "rain" | "storm";
   /** Slow automatic orbit. */
   cinematic: boolean;
+  /** Plan highlighted while choosing the next well on the pad. */
+  preview: PlanId | null;
+  /** auto starts high and steps down if the frame rate drops. */
+  quality: "auto" | "high" | "low";
 };
 
 type Tween = { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; t: number; dur: number };
@@ -61,6 +69,31 @@ function waterNormals() {
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
+}
+
+/** Break up the repeating wave pattern, and let the sheet slide open over the cutaway (uOpen 0..1). */
+function openWater(m: THREE.ShaderMaterial) {
+  m.uniforms.uOpen = { value: 0 };
+  m.fragmentShader = m.fragmentShader
+    .replace("uniform float distortionScale;", "uniform float distortionScale;\nuniform float uOpen;")
+    .replace(
+      /vec4 getNoise\( vec2 uv \) \{[\s\S]*?return noise \* 0\.5 - 1\.0;\s*\}/,
+      `vec4 getNoise( vec2 uv ) {
+        vec2 a = mat2(0.80, 0.60, -0.60, 0.80) * uv;
+        vec2 b = mat2(0.34, -0.94, 0.94, 0.34) * uv;
+        vec4 noise = texture2D( normalSampler, uv / 103.0 + vec2( time / 17.0, time / 29.0 ) )
+          + texture2D( normalSampler, a / 61.0 - vec2( time / -15.0, time / 23.0 ) )
+          + texture2D( normalSampler, b / 487.0 + vec2( time / 101.0, time / 97.0 ) )
+          + texture2D( normalSampler, a / 1391.0 - vec2( time / 109.0, time / -113.0 ) );
+        return noise * 0.5 - 1.0;
+      }`,
+    )
+    .replace(
+      "#include <logdepthbuf_fragment>",
+      `#include <logdepthbuf_fragment>
+      if ( uOpen > 0.002 && abs( worldPosition.x ) < ${HALF.toFixed(1)} && worldPosition.z > 0.0 && worldPosition.z < ${PIT.toFixed(1)} * uOpen ) discard;`,
+    );
+  m.needsUpdate = true;
 }
 
 function rainField() {
@@ -110,13 +143,19 @@ export class World {
   private pmrem: THREE.PMREMGenerator;
   private envRT: THREE.WebGLRenderTarget | null = null;
   private envNight = -1;
+  private lights: LightPool;
+  private warmed = false;
   private sun = new THREE.DirectionalLight("#fff4e0", 3);
   private hemi = new THREE.HemisphereLight("#cfe3ff", "#6b5a40", 1.1);
   private starField: THREE.Points;
   private water: Water | null = null;
-  private seaPatch: THREE.Mesh | null = null;
   private earth: Earth;
-  private well: WellVisual;
+  private well!: WellVisual;
+  private wellKey = "";
+  private pads: WellVisual[] = [];
+  private padKey = "";
+  private options: Partial<Record<PlanId, THREE.Line>> = {};
+  private sunDir = new THREE.Vector3(0, 1, 0);
   private rig: Rig;
   private seismic: Seismic;
   private waves = new Wavefronts();
@@ -140,7 +179,12 @@ export class World {
   private flashTimer = 8;
   private lightningN = 0;
   private shakeK = 0;
-  opts: WorldOptions = { xray: null, night: false, labels: true, weather: "clear", cinematic: false };
+  private post: Post;
+  /** 2 = occlusion + glow, 1 = glow, 0 = plain. */
+  private level = 2;
+  private autoLevel = 2;
+  private slow = 0;
+  opts: WorldOptions = { xray: null, night: false, labels: true, weather: "clear", cinematic: false, preview: null, quality: "auto" };
 
   constructor(container: HTMLElement, env: Env) {
     this.env = env;
@@ -187,6 +231,7 @@ export class World {
     su.mieCoefficient.value = 0.003;
     su.mieDirectionalG.value = 0.82;
     su.cloudCoverage.value = 0.32;
+    this.sky.userData.noAO = true;
     this.scene.add(this.sky);
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.starField = stars();
@@ -195,12 +240,12 @@ export class World {
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
-    sc.left = sc.bottom = -300;
-    sc.right = sc.top = 300;
+    sc.left = sc.bottom = -260;
+    sc.right = sc.top = 260;
     sc.near = 10;
     sc.far = 2200;
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.6;
+    this.sun.shadow.bias = -0.0003;
+    this.sun.shadow.normalBias = 0.2;
     this.sun.target.position.set(40, 0, -40);
     this.scene.add(this.sun, this.sun.target, this.hemi);
     this.scene.fog = new THREE.Fog("#b4c2cc", 4000, 18000);
@@ -208,8 +253,12 @@ export class World {
     // Earth, well, rig, survey gear and production facility.
     this.earth = buildEarth(env);
     this.scene.add(this.earth.group);
-    this.well = new WellVisual(env);
-    this.scene.add(this.well.group);
+    for (const pl of PLAN_LIST) {
+      const l = planLine(env, pl.id, pl.color);
+      l.visible = false;
+      this.options[pl.id] = l;
+      this.scene.add(l);
+    }
     this.rig = env === "onshore" ? makeLandRig() : env === "shallow" ? makeJackup() : makeSemisub();
     this.scene.add(this.rig.root, this.rig.world);
     this.seismic = makeSeismic(env !== "onshore");
@@ -231,20 +280,15 @@ export class World {
         fog: true,
       });
       this.water.rotation.x = -Math.PI / 2;
-      this.water.material.uniforms.size.value = 3;
+      this.water.material.uniforms.size.value = 1.5;
+      openWater(this.water.material);
       this.scene.add(this.water);
-      const pg = new THREE.PlaneGeometry(2 * HALF, PIT);
-      pg.rotateX(-Math.PI / 2);
-      pg.translate(0, 0, PIT / 2);
-      this.seaPatch = new THREE.Mesh(
-        pg,
-        new THREE.MeshStandardMaterial({ color: env === "deep" ? "#0a3a55" : "#14566a", metalness: 0.2, roughness: 0.12, transparent: true, opacity: 0.92, depthWrite: false }),
-      );
-      this.seaPatch.position.y = 0.05;
-      this.scene.add(this.seaPatch);
     }
 
     this.scene.add(this.rain.lines);
+    this.lights = new LightPool(this.scene);
+    this.lights.adopt(this.scene);
+    this.post = new Post(this.renderer, this.scene, this.camera, w, h);
 
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(container);
@@ -280,7 +324,7 @@ export class World {
 
   /** PNG of the current frame. */
   snapshot() {
-    this.renderer.render(this.scene, this.camera);
+    this.draw(0);
     return this.renderer.domElement.toDataURL("image/png");
   }
 
@@ -291,22 +335,44 @@ export class World {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.post.setSize(w, h);
     this.labelRenderer.setSize(w, h);
   }
 
+  private draw(dt: number) {
+    // Every level draws through the same buffer: switching to the screen would rebuild all the shaders.
+    this.post.render(dt, { bloom: this.level > 0, ao: this.level === 2 && this.camera.position.y > seabedY(this.env) - 400, dist: this.camera.position.distanceTo(this.controls.target), night: this.night });
+  }
+
+  /** Pick the rendering quality, stepping down when the machine cannot keep up. */
+  private setQuality(realDt: number) {
+    if (this.opts.quality === "auto" && document.visibilityState === "visible") {
+      this.slow = realDt > 1 / 24 ? this.slow + realDt : Math.max(0, this.slow - realDt * 1.5);
+      if (this.slow > 4 && this.t > 6 && this.autoLevel > 0) {
+        this.autoLevel--;
+        this.slow = 0;
+      }
+    }
+    const want = this.opts.quality === "high" ? 2 : this.opts.quality === "low" ? 0 : this.autoLevel;
+    if (want === this.level) return;
+    this.level = want;
+    const pr = Math.min(window.devicePixelRatio, want === 2 ? 1.75 : want === 1 ? 1.25 : 0.9);
+    this.renderer.setPixelRatio(pr);
+    this.post.setPixelRatio(pr);
+  }
+
   private applySky(night: number) {
-    const elev = THREE.MathUtils.lerp(32, -7, night);
-    const azim = 205;
+    const elev = THREE.MathUtils.lerp(38, -7, night);
+    const azim = 52;
     const phi = THREE.MathUtils.degToRad(90 - elev);
     const theta = THREE.MathUtils.degToRad(azim);
     const sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
     this.sky.material.uniforms.sunPosition.value.copy(sunDir);
-    this.sun.position.copy(sunDir).multiplyScalar(1200).add(this.sun.target.position);
-    if (night > 0.6) this.sun.position.set(400, 900, 300);
-    this.sun.intensity = THREE.MathUtils.lerp(2.4, 0.16, night);
+    this.sunDir.copy(night > 0.6 ? new THREE.Vector3(0.39, 0.87, 0.29) : sunDir).normalize();
+    this.sun.intensity = THREE.MathUtils.lerp(4.2, 0.3, night);
     this.sun.color.set(night > 0.6 ? "#9fb4ff" : "#fff1dc");
-    this.hemi.intensity = THREE.MathUtils.lerp(0.7, 0.1, night);
-    this.exposure = THREE.MathUtils.lerp(0.6, 0.95, night);
+    this.hemi.intensity = THREE.MathUtils.lerp(0.55, 0.12, night);
+    this.exposure = THREE.MathUtils.lerp(0.58, 0.95, night);
     (this.starField.material as THREE.PointsMaterial).opacity = smooth((night - 0.5) * 2);
     if (this.water) {
       this.water.material.uniforms.sunDirection.value.copy(sunDir).normalize();
@@ -325,7 +391,7 @@ export class World {
       this.envRT?.dispose();
       this.envRT = this.pmrem.fromScene(this.skyScene);
       this.scene.environment = this.envRT.texture;
-      this.scene.environmentIntensity = THREE.MathUtils.lerp(0.4, 0.05, night);
+      this.scene.environmentIntensity = THREE.MathUtils.lerp(0.1, 0.05, night);
       s.geometry.dispose();
       s.material.dispose();
     }
@@ -344,34 +410,55 @@ export class World {
           ? [new THREE.Vector3(-260, 150, 330), new THREE.Vector3(30, -30, -20)]
           : [new THREE.Vector3(-330, 170, 420), new THREE.Vector3(30, -40, -20)];
       case "rig":
-        return [rf.clone().add(new THREE.Vector3(58, 16, 78)), rf.clone().add(new THREE.Vector3(0, 14, 0))];
+        return [rf.clone().add(new THREE.Vector3(44, 13, 62)), rf.clone().add(new THREE.Vector3(0, 13, 0))];
       case "section": {
-        const y = yAt(this.env, this.focusDepth(s));
-        return [new THREE.Vector3(70, y + 40, 230), new THREE.Vector3(0, y, 0)];
+        const wide = this.wideView(s);
+        if (wide) return wide;
+        const f = this.focusPoint(s);
+        return [new THREE.Vector3(f.x + 48, f.y + 26, 150), f];
       }
       case "bit": {
-        const y = yAt(this.env, this.focusDepth(s));
-        return [new THREE.Vector3(18, y + 6, 46), new THREE.Vector3(0, y, 0)];
+        const f = this.focusPoint(s);
+        return [new THREE.Vector3(f.x + 8, f.y + 5, 34), f];
       }
       case "facility": {
         const f = this.facility.focus;
         return this.env === "onshore"
-          ? [f.clone().add(new THREE.Vector3(-110, 70, 150)), f.clone()]
+          ? [f.clone().add(new THREE.Vector3(-84, 52, 112)), f.clone()]
           : [f.clone().add(new THREE.Vector3(-260, 120, 330)), f.clone()];
       }
       case "subsea":
         return this.env === "onshore"
-          ? [new THREE.Vector3(20, 4, 30), new THREE.Vector3(0, -6, 0)]
-          : [new THREE.Vector3(36, top + 18, 54), new THREE.Vector3(0, top + 6, 0)];
+          ? [new THREE.Vector3(this.slotX(s) + 20, 4, 30), new THREE.Vector3(this.slotX(s), -6, 0)]
+          : [new THREE.Vector3(this.slotX(s) + 36, top + 18, 54), new THREE.Vector3(this.slotX(s), top + 6, 0)];
     }
   }
 
+  /** Depth the section camera should look at. */
   private focusDepth(s: FieldState) {
+    const P = PLANS[s.drill.plan];
     if (s.task?.id === "logs") return this.toolDepth(s) ?? s.drill.depth;
-    if (s.stage === "complete" || s.stage === "produce") return (RESERVOIR.top + RESERVOIR.base) / 2;
-    if (s.stage === "evaluate") return RESERVOIR.top + 200;
+    if (s.stage === "complete" || s.stage === "produce") return (P.perf[0] + P.perf[1]) / 2;
+    if (s.stage === "evaluate") return Math.min(s.drill.depth, P.perf[0] + 70);
     if (s.stage === "plan" || s.stage === "survey") return 6000;
-    return Math.max(300, this.bitDepth(s));
+    const o = stringOps(s);
+    return Math.max(300, o.run ? o.run.md : o.fish && this.mode === "bit" ? o.fish.top : o.bitDepth);
+  }
+  private focusPoint(s: FieldState) {
+    const at = posAt(s.drill, this.focusDepth(s));
+    return new THREE.Vector3(at.x, yAt(this.env, at.tvd), 0);
+  }
+  /** Pull back to show every path while choosing the next well, and the whole field on production. */
+  private wideView(s: FieldState): [THREE.Vector3, THREE.Vector3] | null {
+    const choosing = s.stage === "plan" || (s.stage === "complete" && s.done.tree && !s.done.rigdown);
+    if (!choosing && !(s.stage === "produce" && s.wells.length)) return null;
+    const y = yAt(this.env, 5600);
+    return [new THREE.Vector3(70, y + 60, 330), new THREE.Vector3(30, y, 0)];
+  }
+  private slotX(s: FieldState) {
+    const from = PLANS[s.drill.plan].slotX;
+    if (s.task?.id !== "skid" || !s.nextPlan) return from;
+    return THREE.MathUtils.lerp(from, PLANS[s.nextPlan].slotX, smooth(seg(progressOf(s, "skid"), 0.2, 0.85)));
   }
 
   /** Fly the camera to a preset. Section and bit views keep following the bit. */
@@ -394,18 +481,36 @@ export class World {
 
   /* ---------------------------- state → scene ---------------------------- */
 
-  private bitDepth(s: FieldState) {
-    const d = s.drill;
-    const tr = s.task?.id === "trip" ? progressOf(s, "trip") : 0;
-    if (tr > 0 && tr < 1) return d.depth * Math.abs(1 - 2 * tr);
-    return d.depth;
-  }
-
+  /** Where the string, the fish and any special tools are right now. */
   private toolDepth(s: FieldState) {
     if (s.task?.id !== "logs") return null;
     const p = progressOf(s, "logs");
-    const shoe = SECTIONS[1].to;
-    return p < 0.3 ? (TD * p) / 0.3 : TD - ((TD - shoe) * (p - 0.3)) / 0.7;
+    const td = wellTD(s.drill);
+    const shoe = PLANS[s.drill.plan].shoes[1];
+    return p < 0.3 ? (td * p) / 0.3 : td - ((td - shoe) * (p - 0.3)) / 0.7;
+  }
+
+  /** One visual per well on the pad. The active one is rebuilt when a sidetrack changes its path. */
+  private syncWells(s: FieldState) {
+    const d = s.drill;
+    const key = `${d.plan}|${d.sidetracks.join()}|${s.wells.length}`;
+    if (key !== this.wellKey) {
+      this.wellKey = key;
+      this.well?.dispose();
+      this.well = new WellVisual(this.env, d.plan, d.sidetracks, d.lost, true, wellName(s.wells.length));
+      this.scene.add(this.well.group);
+      this.lights.adopt(this.well.group);
+    }
+    const pk = s.wells.map((w) => `${w.plan}|${w.sidetracks.join()}`).join(";");
+    if (pk !== this.padKey) {
+      this.padKey = pk;
+      for (const w of this.pads) w.dispose();
+      this.pads = s.wells.map((w) => {
+        const v = new WellVisual(this.env, w.plan, w.sidetracks, w.lost, false, w.name);
+        this.scene.add(v.group);
+        return v;
+      });
+    }
   }
 
   update(s: FieldState, realDt: number) {
@@ -417,6 +522,10 @@ export class World {
     const p = (id: string) => progressOf(s, id);
     const done = (id: string) => Boolean(s.done[id]);
     const d = s.drill;
+    this.setQuality(realDt);
+    this.syncWells(s);
+    const ops = stringOps(s);
+    const producing = s.stage === "produce" && s.prod.online;
 
     if (s.view.n !== this.lastViewN) {
       const first = this.lastViewN < 0;
@@ -450,8 +559,8 @@ export class World {
     }
     this.flash = Math.max(0, this.flash - dt * 5);
     const flick = this.flash > 0 ? this.flash * (0.6 + 0.4 * Math.sin(t * 90)) : 0;
-    this.sun.intensity = THREE.MathUtils.lerp(2.4, 0.16, this.night) * (1 - 0.62 * wk);
-    this.hemi.intensity = THREE.MathUtils.lerp(0.7, 0.1, this.night) * (1 - 0.25 * wk) + flick * 2.5;
+    this.sun.intensity = THREE.MathUtils.lerp(4.2, 0.3, this.night) * (1 - 0.62 * wk);
+    this.hemi.intensity = THREE.MathUtils.lerp(0.55, 0.12, this.night) * (1 - 0.25 * wk) + flick * 2.5;
     if (this.water) this.water.material.uniforms.distortionScale.value = 2.8 + 4 * wk;
     const rm = this.rain.lines.material as THREE.LineBasicMaterial;
     rm.opacity = Math.min(0.55, wk * 0.6) * (this.camera.position.y > 0 ? 1 : 0);
@@ -491,16 +600,18 @@ export class World {
     const patchMat = this.earth.patch.material as THREE.MeshStandardMaterial;
     patchMat.opacity = 1 - xk;
     this.earth.patch.visible = patchMat.opacity > 0.01;
+    const tufts = this.earth.patch.getObjectByName("tufts");
+    if (tufts) tufts.visible = patchMat.opacity > 0.7;
     for (const m of this.earth.walls) {
       m.opacity = xk;
       m.visible = xk > 0.01;
     }
     for (const m of this.earth.rock) m.emissiveIntensity = this.night * 0.45;
     for (const m of this.earth.water) m.opacity = xk * 0.28;
-    if (this.seaPatch) {
-      const m = this.seaPatch.material as THREE.MeshStandardMaterial;
-      m.opacity = (1 - xk) * 0.92;
-      this.seaPatch.visible = m.opacity > 0.01;
+    if (this.water) {
+      this.water.material.uniforms.uOpen.value = xk;
+      // Occlusion treats the sea as a lid only while it is whole.
+      this.water.userData.noAO = true;
     }
 
     // Seismic: acquisition, processing, interpretation.
@@ -512,7 +623,7 @@ export class World {
     this.waves.update(dt, s.task?.id === "acquire" ? shots : [], seabedY(env) - yAt(env, 9500));
     this.earth.faceUnknown.opacity = 1 - (0.35 * acq + 0.45 * proc + 0.2 * interp);
     const petro = p("petro");
-    this.earth.fluids.opacity = Math.max(interp * 0.28, petro * 0.85);
+    this.earth.fluids.opacity = Math.max(interp * 0.28, (s.wells.length ? 1 : petro) * 0.8);
     const design = p("design");
     const hor = interp * (1 - smooth(design));
     for (const h of this.earth.horizons) {
@@ -526,14 +637,16 @@ export class World {
 
     // Rig.
     const stringIn = s.stage === "drill" ? !s.task?.id.startsWith("case-") : s.task?.id === "condition" || (s.task?.id === "test" && !done("test"));
-    const bitDepth = s.stage === "drill" ? this.bitDepth(s) : d.depth;
-    const tripping = s.task?.id === "trip";
+    const bitDepth = s.stage === "drill" ? ops.bitDepth : d.depth;
+    const casingRun = Boolean(s.task?.id.startsWith("case-"));
+    const tripping = ops.tripping || casingRun;
+    const racked = s.stage === "drill" ? (stringIn ? clamp01(1 - (bitDepth / wellTD(d)) * 0.85) : 1) : s.stage === "evaluate" || s.stage === "complete" ? 1 : env === "onshore" ? 0 : 0.4;
     const blockFrac = tripping ? Math.abs(Math.sin(t * 2.2)) : d.status === "drilling" ? 1 - (d.depth % 93) / 93 : 0.65;
     const testP = p("test");
     const testOn = s.task?.id === "test";
     const killOn = s.task?.id === "kill";
     const testFlare = testOn ? Math.pow(Math.sin(testP * Math.PI), 0.35) * 1.25 : killOn ? 0.45 : 0;
-    const alarm = d.kick || d.losing || d.status === "stuck" || d.status === "shut-in" || s.prod.dead;
+    const alarm = d.kick || d.losing || d.status === "stuck" || d.status === "fish" || d.status === "shut-in" || Boolean(d.flags.wash) || s.prod.dead;
     this.floorY = this.rig.update({
       t,
       dt,
@@ -542,36 +655,44 @@ export class World {
       done,
       stage: s.stage,
       blockFrac,
-      rpm: s.stage === "drill" && d.status !== "stuck" && d.status !== "shut-in" ? d.rpm : 0,
+      rpm: s.stage === "drill" && d.status !== "stuck" && d.status !== "shut-in" && !tripping ? d.rpm : 0,
       stringIn: stringIn && (s.stage === "drill" || s.stage === "evaluate"),
       alarm,
       testFlare,
       seabedY: seabedY(env),
+      slotX: this.slotX(s),
+      racked,
+      casing: casingRun,
+      tripping,
+      jar: ops.jar * jarBlow(s.clock),
     });
 
     // Well on the cross-section.
     const casingTask = s.task?.id.startsWith("case-") ? s.task : null;
-    const producing = s.stage === "produce" && s.prod.online;
     this.well.update({
-      env,
       t,
       dt,
       floorY: this.floorY,
-      stringIn: Boolean(stringIn),
+      stringIn: Boolean(stringIn) && s.task?.id !== "skid",
       depth: d.depth,
       bitDepth,
       section: d.section,
       casingSet: d.casingSet,
       casingRun: casingTask ? { i: Number(casingTask.id.slice(5)), p: p(casingTask.id) } : null,
       conductor: env === "onshore" ? p("conductor") : env === "shallow" ? p("cantilever") : p("riser"),
-      rpm: s.stage === "drill" ? d.rpm : 0,
-      flow: s.stage === "drill" ? d.flow : s.task?.id === "condition" ? 600 : 0,
+      rpm: s.stage === "drill" && !tripping ? d.rpm : 0,
+      flow: s.stage === "drill" ? (ops.tripping || casingRun ? 0 : d.flow) : s.task?.id === "condition" ? 600 : 0,
       drilling: d.status === "drilling" && s.stage === "drill",
       kick: d.kick && s.stage === "drill",
       losing: d.losing && s.stage === "drill",
-      stuck: d.status === "stuck",
+      stuck: d.status === "stuck" ? (d.stuckBy === "diff" ? "diff" : "pack") : "",
       shutIn: d.status === "shut-in",
       mw: d.mw,
+      cuttings: s.stage === "drill" ? d.cuttings : 0,
+      washout: s.stage === "drill" ? d.washout : 0,
+      fish: s.stage === "drill" ? ops.fish : null,
+      run: s.stage === "drill" ? ops.run : null,
+      jar: s.stage === "drill" ? ops.jar * jarBlow(s.clock) : 0,
       tool: this.toolDepth(s),
       tubing: p("tubing"),
       perforate: p("perforate"),
@@ -579,6 +700,20 @@ export class World {
       production: producing ? { oil: s.prod.oil, wc: s.prod.wc } : testOn ? { oil: testRate(s), wc: 0 } : null,
       plannedPath: p("spot") * (done("case-2") ? 0 : 1) * (0.55 + 0.25 * Math.sin(t * 2.5)),
     });
+    this.pads.forEach((v, i) => {
+      const w = s.wells[i];
+      v.update({ ...IDLE_VIEW, t, dt, floorY: this.floorY, depth: w.depth, production: producing ? { oil: s.prod.oil, wc: s.prod.wc } : null });
+    });
+    // Paths still open on the pad, shown while the next well is being chosen.
+    const choosing = (s.stage === "plan" && done("spot")) || (s.stage === "complete" && done("tree") && !done("rigdown"));
+    const open = choosing ? openPlans(s).map((x) => x.id) : [];
+    for (const [id, l] of Object.entries(this.options)) {
+      const on = open.includes(id as PlanId);
+      const hot = this.opts.preview === id || s.nextPlan === id;
+      const m = l!.material as THREE.LineDashedMaterial;
+      m.opacity = on ? (hot ? 0.8 + 0.2 * Math.sin(t * 5) : 0.35) : 0;
+      l!.visible = on;
+    }
 
     // Water coning toward the perforations late in life.
     const cone = this.earth.coning;
@@ -592,7 +727,11 @@ export class World {
       dt,
       night: this.night,
       seabedY: seabedY(env),
-      tree: p("tree"),
+      trees: [
+        ...s.wells.map((w) => ({ x: PLANS[w.plan].slotX, k: 1, injector: PLANS[w.plan].role === "injector" })),
+        { x: PLANS[d.plan].slotX, k: p("tree"), injector: PLANS[d.plan].role === "injector" },
+      ],
+      rigged: done("tow"),
       commission: p("commission"),
       online: s.prod.online,
       oil: s.prod.oil,
@@ -644,7 +783,7 @@ export class World {
     if (this.follow && !this.tween) {
       const [, target] = this.presets(this.mode, s);
       const delta = target.clone().sub(this.follow);
-      delta.x = delta.z = 0;
+      delta.z = 0;
       if (delta.lengthSq() > 1e-6) {
         const step = delta.multiplyScalar(Math.min(1, dt * 2.5));
         this.camera.position.add(step);
@@ -655,6 +794,26 @@ export class World {
     this.controls.autoRotate = (!s.started || this.opts.cinematic) && !this.tween;
     this.controls.autoRotateSpeed = s.started ? 0.25 : 0.35;
     this.controls.update();
+    // Keep shadows sharp: the shadow map covers only what the camera is looking at.
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    const near = THREE.MathUtils.clamp(dist * 0.015, 0.25, 8);
+    if (Math.abs(near - this.camera.near) > near * 0.15) {
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
+    const R0 = THREE.MathUtils.clamp(dist * 0.85, 45, 300);
+    const cam = this.sun.shadow.camera;
+    if (Math.abs(cam.right - R0) > R0 * 0.12) {
+      cam.left = cam.bottom = -R0;
+      cam.right = cam.top = R0;
+      cam.updateProjectionMatrix();
+      this.sun.shadow.normalBias = R0 * 0.0016;
+    }
+    const tx = this.sun.target.position;
+    const ct = this.controls.target;
+    const cell = R0 / 24;
+    tx.set(Math.round(ct.x / cell) * cell, Math.max(0, Math.round(ct.y / cell) * cell), Math.round(ct.z / cell) * cell);
+    this.sun.position.copy(this.sunDir).multiplyScalar(1000).add(tx);
     // Keep the camera out of the floor of the pit.
     const floor = yAt(env, BOTTOM_FT) + 5;
     if (this.camera.position.y < floor) this.camera.position.y = floor;
@@ -667,7 +826,13 @@ export class World {
       shake.set((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, (Math.random() - 0.5) * a);
       this.camera.position.add(shake);
     }
-    this.renderer.render(this.scene, this.camera);
+    this.scene.updateMatrixWorld();
+    this.lights.update(this.controls.target);
+    if (!this.warmed) {
+      this.warmed = true;
+      this.post.warm();
+    }
+    this.draw(dt);
     this.camera.position.sub(shake);
     const showLabels = this.opts.labels && s.started;
     this.labelRenderer.domElement.style.display = showLabels ? "" : "none";
@@ -682,6 +847,7 @@ export class World {
     this.water?.material.dispose();
     this.envRT?.dispose();
     this.pmrem.dispose();
+    this.post.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.labelRenderer.domElement.remove();

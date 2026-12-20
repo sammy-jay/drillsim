@@ -6,7 +6,8 @@
  *   ui bus (always clear)                       — alarms, chimes, clicks
  */
 
-import { ENVS, PUMP_GPS, formationAt, progressOf, type FieldEvent, type FieldState, type Weather } from "@/lib/field/model";
+import { PUMP_GPS, facilityOf, formationAt, geoAt, progressOf, type FieldEvent, type FieldState, type Weather } from "@/lib/field/model";
+import { JAR_PERIOD, gaugesOf, stringOps } from "@/lib/field/ops";
 
 export type { Weather };
 /** How close the camera is to the sound sources (0..1) and where it is. */
@@ -35,6 +36,7 @@ export class FieldAudio {
   private chirpAcc = 0;
   private alarmAcc = 0;
   private rotorAcc = 0;
+  private lastJar = 0;
   private lastTask: { id: string; p: number } | null = null;
   private seen = 0;
 
@@ -276,6 +278,13 @@ export class FieldAudio {
     [1, 2.31, 3.77].forEach((r, i) => this.tone(base * r, 0.25 + Math.random() * 0.3, { gain: (gain * 0.12) / (i + 1), type: "triangle", out: this.world }));
   }
 
+  /** Heavy steel: a tool joint ringing. */
+  private clang(gain: number, at = 0) {
+    const base = 190 + Math.random() * 50;
+    [1, 2.76, 5.4, 8.9].forEach((k, i) => this.tone(base * k, 1.1 / (i * 0.5 + 1), { gain: (gain * 0.2) / (i + 1), type: i ? "sine" : "triangle", at, out: this.world }));
+    this.burst(0.06, { freq: 3800, gain: gain * 0.2, at });
+  }
+
   private thump(gain: number) {
     this.tone(62, 0.14, { gain: gain * 0.5, to: 38, out: this.world });
     this.burst(0.08, { freq: 320, gain: gain * 0.25, brown: true });
@@ -310,6 +319,23 @@ export class FieldAudio {
       case "kick":
       case "incident":
         return this.tone(1200, 0.5, { type: "square", gain: 0.08, to: 600 });
+      case "twistoff":
+        // The string whips, then the tool joint rings.
+        this.bang();
+        this.clang(0.9);
+        return this.warn();
+      case "junk":
+        for (let i = 0; i < 5; i++) this.clang(0.5 - i * 0.07, 0.13 * i + Math.random() * 0.05);
+        return this.warn();
+      case "stuck":
+        this.tone(95, 1.3, { type: "sawtooth", gain: 0.16, to: 42, out: this.world, attack: 0.05 });
+        return this.warn();
+      case "fished":
+        this.clang(0.5);
+        return this.fanfare();
+      case "miss":
+        this.tone(392, 0.25, { gain: 0.1 });
+        return this.tone(294, 0.5, { gain: 0.1, at: 0.2 });
     }
     if (e.kind === "good") this.chime();
     else if (e.kind === "warn") this.warn();
@@ -371,8 +397,11 @@ export class FieldAudio {
     const rigOn = rigArrived && !rigGone && s.stage !== "survey" && s.stage !== "plan";
     const near = 0.18 + 0.82 * listen.rig;
     const drillStage = s.stage === "drill";
-    const rotating = drillStage && d.status !== "stuck" && d.status !== "shut-in" && d.status !== "done" && running ? d.rpm : 0;
-    const drilling = drillStage && d.status === "drilling" && d.rop > 0 && running;
+    const ops = stringOps(s);
+    const g = gaugesOf(s, ops);
+    const rotating = drillStage && running ? g.rpm : 0;
+    const drilling = drillStage && !s.task && d.status === "drilling" && d.rop > 0 && running;
+    const milling = running && ops.run && ops.run.work > 0 && ops.run.work < 1 && ops.run.kind !== "overshot" && ops.run.kind !== "magnet" ? ops.run : null;
     const load = drilling ? 0.6 + (d.wob / 50) * 0.4 : rotating ? 0.3 : 0.1;
 
     const towing = task === "tow";
@@ -381,21 +410,36 @@ export class FieldAudio {
 
     this.set("topdrive", rotating ? 0.035 * near * (0.4 + rotating / 200) : 0);
     this.hz("topdrive", [40 + rotating * 0.75, 300 + rotating * 3.2]);
-    const hard = drilling ? formationAt(d.depth).drill : 1;
-    this.set("grind", drilling ? 0.09 * near * (0.3 + d.wob / 50) * (listen.deep ? 1.6 : 1) : 0);
+    const hard = drilling ? formationAt(geoAt(d)).drill : 1;
+    // Carbide on steel screams higher than a bit in rock, and chatters.
+    const steel = milling?.kind === "mill";
+    const chatter = 0.55 + 0.45 * Math.sin(t * 31) * Math.sin(t * 7.3);
+    this.set("grind", drilling ? 0.09 * near * (0.3 + d.wob / 50) * (listen.deep ? 1.6 : 1) : milling ? (steel ? 0.13 : 0.08) * Math.max(near, listen.deep ? 1 : 0) * chatter : 0, milling ? 0.03 : TC);
     const lg = this.loops.get("grind");
-    lg?.filter?.frequency.setTargetAtTime(800 + 1400 / Math.max(0.4, hard), c.currentTime, 0.2);
+    lg?.filter?.frequency.setTargetAtTime(steel ? 2900 : 800 + 1400 / Math.max(0.4, hard), c.currentTime, 0.2);
+
+    // Jars: a hammer blow deep in the hole, felt on the floor.
+    if (ops.jar > 0.5 && running) {
+      const n = Math.floor(s.clock / JAR_PERIOD + 0.18);
+      if (n !== this.lastJar) {
+        if (this.lastJar) {
+          this.thump(1.1 * near + (listen.deep ? 0.5 : 0));
+          this.clang(0.45 * near + (listen.deep ? 0.35 : 0));
+        }
+        this.lastJar = n;
+      }
+    } else this.lastJar = 0;
     this.set("strain", d.status === "stuck" && drillStage && running ? 0.09 * near * (0.6 + 0.4 * Math.sin(t * 3)) : 0);
 
     // Winches, jacks and drawworks during the heavy lifts and trips.
-    const lifts: Record<string, number> = { mast: 1, hull: 0.9, legs: 0.8, riser: 0.7, moor: 0.6, cantilever: 0.6, trip: 0.8, logs: 0.4, tubing: 0.6, rigdown: 0.6, movein: 0.4 };
-    const liftK = task && running ? (lifts[task] ?? (task.startsWith("case-") ? 0.6 : 0)) : 0;
+    const lifts: Record<string, number> = { mast: 1, hull: 0.9, legs: 0.8, riser: 0.7, moor: 0.6, cantilever: 0.6, trip: 0.8, logs: 0.4, tubing: 0.6, rigdown: 0.6, movein: 0.4, skid: 0.9, backoff: 0.5 };
+    const liftK = task && running ? (lifts[task] ?? (task.startsWith("case-") ? 0.6 : ops.tripping ? 0.8 : 0)) : 0;
     const lp = task ? p(task) : 0;
     this.set("winch", liftK * 0.06 * near * (0.7 + 0.3 * Math.sin(t * 1.7)), 0.25);
     this.hz("winch", [55 + lp * 45 + Math.sin(t * 0.8) * 4, 82 + lp * 60]);
 
     // Mud pumps: one pressure pulse per stroke.
-    const pumpGpm = drillStage && d.status !== "shut-in" && d.status !== "done" ? d.flow : task === "condition" ? 600 : task?.startsWith("case-") && lp > 0.65 ? 500 : task === "kill" ? 250 : 0;
+    const pumpGpm = drillStage ? g.flow : task === "condition" ? 600 : 0;
     if (running && rigOn && pumpGpm > 0) {
       this.pumpAcc += dt * (pumpGpm / PUMP_GPS / 60);
       if (this.pumpAcc >= 1) {
@@ -405,7 +449,7 @@ export class FieldAudio {
     }
 
     // Pipe handling clanks.
-    const handling = running && (task === "trip" || task?.startsWith("case-") || task === "movein" || task === "tubing" || task === "rigdown" || (drilling && d.depth % 93 < 1.2));
+    const handling = running && (ops.tripping || task?.startsWith("case-") || task === "movein" || task === "tubing" || task === "rigdown" || (drilling && d.depth % 93 < 1.2));
     if (handling) {
       this.clankAcc -= dt;
       if (this.clankAcc <= 0) {
@@ -462,7 +506,7 @@ export class FieldAudio {
     // Production plant, flare and well-test burner.
     const producing = s.stage === "produce" && s.prod.online && running;
     const facNear = 0.15 + 0.85 * listen.fac;
-    this.set("plant", producing ? 0.04 * facNear * (0.6 + Math.min(1, s.prod.oil / ENVS[env].oilCap) * 0.6) : task === "commission" ? 0.02 * facNear * lp : 0, 0.5);
+    this.set("plant", producing ? 0.04 * facNear * (0.6 + Math.min(1, s.prod.oil / facilityOf(s).oilCap) * 0.6) : task === "commission" ? 0.02 * facNear * lp : 0, 0.5);
     const testFlare = task === "test" ? Math.pow(Math.sin(lp * Math.PI), 0.35) : task === "kill" ? 0.5 : 0;
     const prodFlare = producing ? Math.min(1, (s.prod.flared + s.prod.gas * 0.15) / 3) : 0;
     const flare = Math.max(testFlare * near, prodFlare * facNear);
@@ -471,7 +515,7 @@ export class FieldAudio {
 
     // Alarms.
     const kick = drillStage && d.kick && d.status !== "shut-in";
-    const alarmKind = !s.started ? null : kick || (drillStage && d.influx > 60 && d.status !== "shut-in") ? "kick" : drillStage && (d.status === "stuck" || d.losing) ? "beep" : s.stage === "produce" && s.prod.dead ? "slow" : null;
+    const alarmKind = !s.started ? null : kick || (drillStage && d.influx > 60 && d.status !== "shut-in") ? "kick" : drillStage && !s.task && (d.status === "stuck" || d.status === "fish" || d.losing || (d.washout > 0 && d.flags.wash)) ? "beep" : s.stage === "produce" && s.prod.dead ? "slow" : null;
     this.alarmAcc += dt;
     let lvl = 0;
     let f = 900;

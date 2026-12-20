@@ -45,6 +45,38 @@ export function fresh(color: string, o: MatOpts = {}) {
     opacity: o.opacity ?? 1,
   });
   if (o.emissive) m.emissive.set(o.emissive);
+  else if (!m.transparent) weather(m);
+  return m;
+}
+
+/*
+ * Site wear: uneven dirt, rain streaks and a little rust, computed from the local position so
+ * every painted surface breaks up without textures or UVs.
+ */
+const WEAR_FN = /* glsl */ `
+varying vec3 vGp;
+float gHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float gNoise(vec3 x) {
+  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(gHash(i), gHash(i + vec3(1,0,0)), f.x), mix(gHash(i + vec3(0,1,0)), gHash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(gHash(i + vec3(0,0,1)), gHash(i + vec3(1,0,1)), f.x), mix(gHash(i + vec3(0,1,1)), gHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}`;
+
+export function weather(m: THREE.MeshStandardMaterial) {
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vGp;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGp = position;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", `#include <common>\n${WEAR_FN}`)
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        float gWear = gNoise(vGp * 0.45) * 0.55 + gNoise(vGp * 2.6) * 0.3 + gNoise(vec3(vGp.x * 3.4, vGp.y * 0.25, vGp.z * 3.4)) * 0.35;
+        diffuseColor.rgb *= mix(1.1, 0.66, smoothstep(0.25, 0.95, gWear));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.11, 0.06), smoothstep(0.74, 0.92, gNoise(vGp * 1.7 + 11.0)) * 0.28);`,
+      )
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (gWear - 0.5) * 0.3, 0.06, 1.0);");
+  };
+  m.customProgramCacheKey = () => "wear";
   return m;
 }
 

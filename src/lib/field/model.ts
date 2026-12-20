@@ -7,10 +7,16 @@
  * simplified for teaching: they reproduce the right trends and trade-offs, not field data.
  */
 
+import { PLANS, PLAN_LIST, crestDepth, foldAmp, holeAt, horizonDepth, type HolePoint, type PlanId, type WellPlan } from "./wells";
+
+export { FOLD_SIGMA } from "./wells";
+export { PLANS, PLAN_LIST, crestDepth, foldAmp, horizonDepth };
+export type { PlanId, WellPlan };
+
 export type Env = "onshore" | "shallow" | "deep";
 export type Weather = "clear" | "rain" | "storm";
 export type StageId = "survey" | "plan" | "rigup" | "drill" | "evaluate" | "complete" | "produce";
-export type ViewId = "overview" | "survey" | "rig" | "section" | "facility" | "subsea";
+export type ViewId = "overview" | "survey" | "rig" | "section" | "bit" | "facility" | "subsea";
 
 /* ------------------------------------------------------------------ */
 /* Environments                                                        */
@@ -163,15 +169,7 @@ export const FORMATIONS: Formation[] = [
 export const RESERVOIR = { top: 8700, goc: 8800, owc: 9080, base: 9250, perfTop: 8830, perfBase: 9040, packer: 8650 };
 export const TD = 9450;
 
-/** Anticline: layers deepen away from the crest. `r` is horizontal distance in scene units. */
-export const FOLD_SIGMA = 175;
-export function foldAmp(top: number) {
-  return 60 + top * 0.08;
-}
-export function horizonDepth(top: number, r: number) {
-  return top + foldAmp(top) * (1 - Math.exp(-(r * r) / (2 * FOLD_SIGMA * FOLD_SIGMA)));
-}
-
+/** Rock at a crest-equivalent depth (see `crestDepth`). */
 export function formationAt(depth: number): Formation {
   return FORMATIONS.find((f) => depth >= f.top && depth < f.base) ?? FORMATIONS[FORMATIONS.length - 1];
 }
@@ -475,7 +473,7 @@ export const TASKS: TaskDef[] = [
     dynamic: true,
     title: `Run & cement ${sec.casing} casing`,
     button: `Run ${sec.casing} casing`,
-    desc: `Pull out of hole, run ${sec.casing} casing to ${sec.to.toLocaleString("en-US")} ft and pump cement up the annulus. Cement seals the rock behind the pipe so the next section can be drilled with heavier mud.`,
+    desc: `Pull out of hole, run ${sec.casing} casing to the section TD and pump cement up the annulus. Cement seals the rock behind the pipe so the next section can be drilled with heavier mud.`,
     dur: 9,
     days: sec.casingDays,
     cost: sec.casingCost,
@@ -529,7 +527,7 @@ export const TASKS: TaskDef[] = [
     button: "Trip for new bit",
     desc: "Pull the whole string out, change the worn bit and run back in. Tripping costs hours, so you trip when a slow worn bit costs more than the trip.",
     dur: 7,
-    days: (s) => 0.15 + (s.drill.depth / 1000) * 0.06,
+    days: (s) => tripDays(s),
     cost: 35_000,
     rig: true,
     view: "rig",
@@ -540,9 +538,163 @@ export const TASKS: TaskDef[] = [
     dynamic: true,
     title: "Free the stuck pipe",
     button: "Work the pipe free",
-    desc: "Jar, pump and work the string until it comes free, then circulate the cuttings bed out. Keep flow above the hole-cleaning minimum to stop it happening again.",
+    desc: "Jar, pump and work the string until it comes free, then circulate clean. Works well on a pack-off. Differentially stuck pipe is held by pressure, so jarring alone rarely frees it.",
     dur: 6,
     days: 1.2,
+    rig: true,
+    npt: true,
+    view: "section",
+  },
+  {
+    id: "pill",
+    stage: "drill",
+    dynamic: true,
+    title: "Spot a freeing pill",
+    button: "Spot freeing pill & soak",
+    desc: "Pump a light, oily spotting fluid around the stuck drill collars and let it soak. It breaks up the filter cake and lowers the pressure pushing the pipe against the sand, then the jars knock it loose.",
+    dur: 7,
+    days: 0.7,
+    cost: 90_000,
+    rig: true,
+    npt: true,
+    view: "bit",
+  },
+  {
+    id: "backoff",
+    stage: "drill",
+    dynamic: true,
+    title: "Back off above the stuck point",
+    button: "Back off the string",
+    desc: "A free-point tool finds how deep the pipe still moves. A string shot (explosive cord) then shocks the first free connection while left-hand torque unscrews it. The string comes out; everything below stays behind as a fish.",
+    dur: 6,
+    days: 0.9,
+    cost: 110_000,
+    rig: true,
+    npt: true,
+    view: "section",
+  },
+  {
+    id: "washout",
+    stage: "drill",
+    dynamic: true,
+    title: "Replace the washed-out joint",
+    button: "Trip for the washout",
+    desc: "Mud jetting through a crack in the pipe wall cuts it wider every minute. Pull out, find the washed-out joint, lay it down and inspect the rest of the string before running back in.",
+    dur: 7,
+    days: (s) => tripDays(s) + 0.2,
+    cost: 45_000,
+    rig: true,
+    npt: true,
+    view: "rig",
+  },
+  {
+    id: "overshot",
+    stage: "drill",
+    dynamic: true,
+    title: "Fish with overshot & jars",
+    button: "Run overshot & jars",
+    desc: "A fishing string is run with an overshot: a bowl that slips over the top of the fish and grips it with a spiral grapple. Latch on, jar upward and pull the fish out of the hole.",
+    dur: 10,
+    days: (s) => tripDays(s) * 1.4 + 0.5,
+    cost: 160_000,
+    rig: true,
+    npt: true,
+    view: "bit",
+  },
+  {
+    id: "washover",
+    stage: "drill",
+    dynamic: true,
+    title: "Wash over the fish",
+    button: "Run washover pipe",
+    desc: "Large-bore washpipe with a rotary shoe is cut down over the fish, clearing packed cuttings from around it. It does not bring the fish out, but the next overshot run has a much better chance.",
+    dur: 9,
+    days: (s) => tripDays(s) + 0.8,
+    cost: 140_000,
+    rig: true,
+    npt: true,
+    view: "bit",
+  },
+  {
+    id: "dress",
+    stage: "drill",
+    dynamic: true,
+    title: "Mill the top of the fish",
+    button: "Mill the fish top",
+    desc: "The broken end is jagged and bent, so the overshot cannot swallow it. A concave mill faced with crushed carbide grinds the top square. Watch for steel shavings on the ditch magnets.",
+    dur: 8,
+    days: (s) => tripDays(s) + 0.5,
+    cost: 95_000,
+    rig: true,
+    npt: true,
+    view: "bit",
+  },
+  {
+    id: "magnet",
+    stage: "drill",
+    dynamic: true,
+    title: "Run a fishing magnet",
+    button: "Run the magnet",
+    desc: "The quickest junk run: a powerful magnet on the end of the string sweeps the bottom and picks up loose steel. Good for small pieces such as tong dies; heavy cones often fall off on the way out.",
+    dur: 7,
+    days: (s) => tripDays(s) + 0.1,
+    cost: 35_000,
+    rig: true,
+    npt: true,
+    view: "bit",
+  },
+  {
+    id: "basket",
+    stage: "drill",
+    dynamic: true,
+    title: "Run a junk basket",
+    button: "Run the junk basket",
+    desc: "A reverse-circulating junk basket cuts a short core while the mud flow sweeps loose junk off bottom and into its catchers. Spring fingers hold the steel on the trip out.",
+    dur: 8,
+    days: (s) => tripDays(s) + 0.35,
+    cost: 60_000,
+    rig: true,
+    npt: true,
+    view: "bit",
+  },
+  {
+    id: "millup",
+    stage: "drill",
+    dynamic: true,
+    title: "Mill up the junk",
+    button: "Mill up the junk",
+    desc: "When the junk will not come out, grind it up. A flat-bottomed junk mill dressed with crushed tungsten carbide turns steel into shavings that the mud and the ditch magnets carry away. Slow, but it nearly always works.",
+    dur: 11,
+    days: (s) => tripDays(s) + 1.1,
+    cost: 120_000,
+    rig: true,
+    npt: true,
+    view: "bit",
+  },
+  {
+    id: "sidetrack",
+    stage: "drill",
+    dynamic: true,
+    title: "Plug back & sidetrack",
+    button: "Plug back & sidetrack",
+    desc: "Leave the fish. A hard cement plug is set above it, then a bent-motor assembly kicks off the side of the plug and drills a new hole past the old one. You pay for the tools left behind and for re-drilling the footage.",
+    dur: 11,
+    days: (s) => tripDays(s) * 2 + 1.6,
+    cost: (s) => 420_000 + fishValue(s),
+    rig: true,
+    npt: true,
+    view: "section",
+  },
+  {
+    id: "window",
+    stage: "drill",
+    dynamic: true,
+    title: "Mill a casing window & sidetrack",
+    button: "Mill a window & sidetrack",
+    desc: "The fish is too close to the casing shoe to kick off in open hole. A whipstock (a long steel wedge) is anchored inside the casing and a string of mills is pushed off it, cutting a window through the steel into fresh rock.",
+    dur: 13,
+    days: (s) => tripDays(s) * 2 + 2.6,
+    cost: (s) => 780_000 + fishValue(s),
     rig: true,
     npt: true,
     view: "section",
@@ -642,7 +794,7 @@ export const TASKS: TaskDef[] = [
     },
     dur: 6,
     days: 1.5,
-    cost: (s) => (s.env === "deep" ? 22_000_000 : s.env === "shallow" ? 35_000_000 : 450_000),
+    cost: (s) => (s.env === "deep" ? 22_000_000 : s.env === "shallow" ? (s.wells.length ? 3_000_000 : 35_000_000) : 450_000),
     rig: true,
     view: "rig",
   },
@@ -651,11 +803,29 @@ export const TASKS: TaskDef[] = [
     stage: "complete",
     title: { default: "Rig down & move off", shallow: "Jack down & tow off", deep: "Pull anchors & move off" },
     button: "Release the rig",
-    desc: "The rig is released to its next well. From here the field is run by the production team.",
+    desc: "The rig is released to its next location. No more wells can be drilled on this pad afterwards: from here the field is run by the production team.",
     dur: 8,
     days: (s) => (s.env === "onshore" ? 3 : 2),
     rig: true,
     view: "overview",
+  },
+  {
+    id: "skid",
+    stage: "complete",
+    dynamic: true,
+    title: { default: "Walk the rig to the next slot", shallow: "Skid the drill floor to the next slot", deep: "Move the rig over the next slot" },
+    button: "Skid to the next slot",
+    desc: {
+      default:
+        "Hydraulic feet lift the whole rig, mast up and pipe in the derrick, and walk it a few metres along the cellar to the next wellhead. Hours instead of the days a full rig move takes: that is why wells are drilled from pads.",
+      shallow: "The drill floor skids across the cantilever to line up with the next conductor. The hull and legs stay where they are.",
+      deep: "The riser is lifted clear of the wellhead and the rig is winched across on its anchor lines to the next slot on the subsea template.",
+    },
+    dur: 8,
+    days: (s) => (s.env === "onshore" ? 0.6 : s.env === "shallow" ? 0.8 : 3),
+    cost: (s) => (s.env === "onshore" ? 120_000 : s.env === "shallow" ? 350_000 : 1_500_000),
+    rig: true,
+    view: "rig",
   },
   // Produce
   {
@@ -672,7 +842,7 @@ export const TASKS: TaskDef[] = [
     },
     dur: 9,
     days: (s) => (s.env === "onshore" ? 90 : 180),
-    cost: (s) => ENVS[s.env].facilityCapex,
+    cost: (s) => facilityOf(s).capex,
     view: "facility",
   },
   {
@@ -684,7 +854,7 @@ export const TASKS: TaskDef[] = [
     desc: "As reservoir pressure falls and water cut rises, the fluid column gets too heavy for the well to flow on its own. An ESP at the bottom of the tubing lifts it to surface.",
     dur: 6,
     days: 8,
-    cost: (s) => ENVS[s.env].espCost,
+    cost: (s) => ENVS[s.env].espCost * Math.max(1, padOf(s).producers),
     view: "section",
   },
 ];
@@ -695,13 +865,64 @@ export function stageTasks(stage: StageId, env: Env) {
   return TASKS.filter((t) => t.stage === stage && !t.dynamic && (!t.envs || t.envs.includes(env)));
 }
 
+/** The checklist for a phase. Development wells skip the flow test: the discovery well already proved the reservoir. */
+export function tasksFor(s: FieldState, stage: StageId = s.stage) {
+  return stageTasks(stage, s.env).filter((t) => !(t.id === "test" && s.wells.length > 0));
+}
+
 /* ------------------------------------------------------------------ */
 /* State                                                               */
 /* ------------------------------------------------------------------ */
 
-export type DrillStatus = "off-bottom" | "drilling" | "shut-in" | "stuck" | "section-td" | "done";
+export type DrillStatus = "off-bottom" | "drilling" | "shut-in" | "stuck" | "fish" | "section-td" | "done";
+
+/** Something left in the hole that has to come out before drilling can go on. */
+export type Fish = {
+  kind: "string" | "junk";
+  /** What it is, for messages. */
+  name: string;
+  /** MD of the top and bottom. */
+  top: number;
+  base: number;
+  attempts: number;
+  washed: boolean;
+  dressed: boolean;
+  /** Light pieces such as tong dies, which a magnet can lift. */
+  small: boolean;
+  /** Days spent fishing so far. */
+  days: number;
+};
+
+/** A hole that was plugged and left behind by a sidetrack. */
+export type LostHole = {
+  /** Kick-off point and bottom, ft MD. */
+  ko: number;
+  to: number;
+  /** Number of sidetracks this hole already had (it follows that path). */
+  n: number;
+  fish: { top: number; base: number } | null;
+  window: boolean;
+};
+
+/** Drilling record of a finished well on the pad. */
+export type WellRecord = {
+  name: string;
+  plan: PlanId;
+  depth: number;
+  sidetracks: number[];
+  lost: LostHole[];
+  cost: number;
+  days: number;
+  kicks: number;
+  incidents: number;
+  bits: number;
+  fished: number;
+};
 
 export type DrillState = {
+  /** Directional plan being drilled (fixes the slot too). */
+  plan: PlanId;
+  /** Measured depth of the hole, ft below the mudline. */
   depth: number;
   status: DrillStatus;
   section: number;
@@ -745,6 +966,22 @@ export type DrillState = {
   trace: TraceSample[];
   /** Kill sheet, computed when the well is shut in. */
   kill: KillSheet | null;
+  /** Fatigue of the drill string, 0 fresh. Grows with RPM, torque and bends in the hole. */
+  fatigue: number;
+  /** Washout in the string: 0 none, 1 about to part. */
+  washout: number;
+  fish: Fish | null;
+  stuckBy: "pack" | "diff" | "";
+  /** Attempts to free the stuck pipe. */
+  tries: number;
+  /** Hours the string has been still across permeable rock. */
+  still: number;
+  /** Extra pore pressure in a pressured lens, ppg above normal. */
+  lens: number;
+  sidetracks: number[];
+  lost: LostHole[];
+  /** Fish recovered. */
+  fished: number;
 };
 
 export type TraceSample = { d: number; rop: number; dxc: number; gas: number; mw: number };
@@ -801,6 +1038,8 @@ export type ProdState = {
   ended: boolean;
   price: number;
   flags: Record<string, boolean>;
+  /** Water injected for pressure support, bbl/d. */
+  winj: number;
   /** Tubing head pressure, psi. */
   thp: number;
   /** Gas burnt as fuel and flared, MMscf/d. */
@@ -813,7 +1052,7 @@ export type ProdState = {
   cumOpex: number;
 };
 
-export type EventTag = "discovery" | "first-oil" | "payback" | "td" | "million" | "stage" | "spud" | "kick" | "incident" | "offload" | "dead" | "end" | "weather";
+export type EventTag = "discovery" | "first-oil" | "payback" | "td" | "million" | "stage" | "spud" | "kick" | "incident" | "offload" | "dead" | "end" | "weather" | "washout" | "twistoff" | "junk" | "stuck" | "fished" | "miss" | "free" | "skid" | "sidetrack";
 export type FieldEvent = { id: number; at: string; kind: "info" | "good" | "warn" | "alarm"; text: string; t?: number; tag?: EventTag };
 
 export type FieldState = {
@@ -821,7 +1060,8 @@ export type FieldState = {
   started: boolean;
   stage: StageId;
   done: Record<string, true>;
-  task: { id: string; t: number; dur: number } | null;
+  /** Running operation. `ok` is the outcome of a fishing attempt, decided when it starts. */
+  task: { id: string; t: number; dur: number; ok?: boolean } | null;
   day: number;
   cost: number;
   npt: number;
@@ -830,6 +1070,14 @@ export type FieldState = {
   /** Simulated weather. `left` is real seconds until it clears; `wow` is days lost waiting on weather this spell. */
   weather: { kind: Weather; left: number; wow: number };
   drill: DrillState;
+  /** Wells already finished on this pad. The one in `drill` joins them when the rig skids. */
+  wells: WellRecord[];
+  /** Plan chosen for the next slot while the rig skids. */
+  nextPlan: PlanId | "";
+  /** Cost and day counters when the current well was started. */
+  wellStart: { cost: number; day: number };
+  /** The current problem came from the situation trainer: it does not count against the score. */
+  training: boolean;
   prod: ProdState;
   events: FieldEvent[];
   /** Wall-clock seconds the sim has run, for animation. */
@@ -843,8 +1091,9 @@ export const LOG_STEP = 30;
 const PROD_DAYS_PER_SEC = 2.5;
 export const PIT_BASE = 600;
 
-export function initialDrill(): DrillState {
+export function initialDrill(plan: PlanId = "vertical"): DrillState {
   return {
+    plan,
     depth: 0,
     status: "off-bottom",
     section: 0,
@@ -881,6 +1130,16 @@ export function initialDrill(): DrillState {
     mse: 0,
     trace: [],
     kill: null,
+    fatigue: 0,
+    washout: 0,
+    fish: null,
+    stuckBy: "",
+    tries: 0,
+    still: 0,
+    lens: 0,
+    sidetracks: [],
+    lost: [],
+    fished: 0,
   };
 }
 
@@ -920,6 +1179,7 @@ function initialProd(env: Env): ProdState {
     ended: false,
     price: 75,
     flags: {},
+    winj: 0,
     thp: 0,
     fuel: 0,
     flared: 0,
@@ -944,6 +1204,10 @@ export function initialState(env: Env): FieldState {
     paused: false,
     weather: { kind: "clear", left: 0, wow: 0 },
     drill: initialDrill(),
+    wells: [],
+    nextPlan: "",
+    wellStart: { cost: 0, day: 0 },
+    training: false,
     prod: initialProd(env),
     events: [],
     clock: 0,
@@ -957,9 +1221,8 @@ export function initialState(env: Env): FieldState {
 
 /** 0..1 progress of a task: 1 when done, partial while running. */
 export function progressOf(s: FieldState, id: string) {
-  if (s.done[id]) return 1;
   if (s.task?.id === id) return Math.min(1, s.task.t / s.task.dur);
-  return 0;
+  return s.done[id] ? 1 : 0;
 }
 
 export const stageIndex = (id: StageId) => STAGES.findIndex((x) => x.id === id);
@@ -968,19 +1231,49 @@ export function mdOf(s: FieldState, depth = s.drill.depth) {
   return depth + ENVS[s.env].rkbFt;
 }
 
+/** Where the hole is at a measured depth: TVD, inclination, position on the section and which rock. */
+export function posAt(d: Pick<DrillState, "plan" | "sidetracks">, md: number): HolePoint {
+  return holeAt(d.plan, d.sidetracks, md);
+}
+export const tvdAt = (d: DrillState, md = d.depth) => posAt(d, md).tvd;
+/** Crest-equivalent depth, used to look up the rock and its pressures. */
+export const geoAt = (d: DrillState, md = d.depth) => posAt(d, md).geo;
+/** Pore pressure at the bit, including a pressured lens. */
+export const porePressure = (d: DrillState) => ppAt(geoAt(d)) + d.lens;
+
+/** Measured depth where a section ends, following the well plan. */
+export function sectionEnd(d: Pick<DrillState, "plan">, i: number) {
+  return PLANS[d.plan].shoes[Math.min(i, 2)];
+}
+export function wellTD(d: Pick<DrillState, "plan">) {
+  return PLANS[d.plan].shoes[2];
+}
+
+/** Flow needed to keep the hole clean. Cuttings slide down the low side worst between 30° and 60°. */
+export function minFlowOf(d: DrillState) {
+  const inc = posAt(d, d.depth).inc;
+  const k = inc < 15 ? 1 : inc < 30 ? 1.06 : inc <= 65 ? 1.16 : 1.1;
+  return Math.round((SECTIONS[d.section].minFlow * k) / 10) * 10;
+}
+
+/** Days for one round trip at the current depth. */
+function tripDays(s: FieldState) {
+  return 0.15 + (s.drill.depth / 1000) * 0.06;
+}
+
 export function shoeDepth(d: DrillState) {
-  return d.casingSet > 0 ? SECTIONS[d.casingSet - 1].to : 0;
+  return d.casingSet > 0 ? sectionEnd(d, d.casingSet - 1) : 0;
 }
 
 /** Weakest exposed formation strength: the last casing shoe (or the conductor). */
 export function weakPoint(d: DrillState) {
-  return (d.casingSet > 0 ? fgAt(shoeDepth(d)) : 11.2) + d.lcmBonus;
+  return (d.casingSet > 0 ? fgAt(geoAt(d, shoeDepth(d))) : 11.2) + d.lcmBonus;
 }
 
 export function stageComplete(s: FieldState, stage: StageId = s.stage) {
   if (stage === "drill") return Boolean(s.done[`case-${SECTIONS.length - 1}`]);
   if (stage === "produce") return s.prod.ended;
-  return stageTasks(stage, s.env).every((t) => s.done[t.id]);
+  return tasksFor(s, stage).every((t) => s.done[t.id]);
 }
 
 let eventId = 0;
@@ -1014,8 +1307,10 @@ export const DP_CAP = 0.01776;
 export const PUMP_GPS = 4.2;
 
 /** Influx fluid from the formation that kicked: water from the aquifer, gas from the reservoir crest. */
-export function influxFluid(depth: number): { grad: number; name: string } {
-  const f = formationAt(depth);
+export function influxFluid(d: DrillState): { grad: number; name: string } {
+  const { geo, tvd: depth } = posAt(d, d.depth);
+  const f = formationAt(geo);
+  if (d.lens > 0 && f.id !== "reservoir") return { grad: 0.15, name: "gas" };
   if (f.id === "aquifer") return { grad: 0.45, name: "salt water" };
   if (f.id === "reservoir" && depth < RESERVOIR.goc) return { grad: 0.11, name: "gas" };
   if (f.id === "reservoir" && depth < RESERVOIR.owc) return { grad: 0.3, name: "oil with gas" };
@@ -1027,16 +1322,16 @@ export function sppAt(s: FieldState, flow: number, mw = s.drill.mw) {
   const d = s.drill;
   const sec = SECTIONS[d.section];
   if (flow <= 0) return 0;
-  return Math.pow(flow / 1000, 1.85) * 3200 * Math.pow(mw / 10, 0.8) * (0.6 + (0.4 * d.depth) / 9000) * Math.pow(12.25 / sec.hole, 0.8);
+  return Math.pow(flow / 1000, 1.85) * 3200 * Math.pow(mw / 10, 0.8) * (0.6 + (0.4 * d.depth) / 9000) * Math.pow(12.25 / sec.hole, 0.8) * (1 - 0.3 * d.washout) * (d.status === "fish" && d.fish?.kind === "string" ? 0.55 : 1);
 }
 
 function shutInPressures(s: FieldState) {
   const d = s.drill;
   const env = ENVS[s.env];
-  const tvd = d.depth + env.waterDepthFt;
-  d.sidpp = Math.max(0, (ppAt(d.depth) - d.mw) * 0.052 * tvd);
+  const tvd = tvdAt(d) + env.waterDepthFt;
+  d.sidpp = Math.max(0, (porePressure(d) - d.mw) * 0.052 * tvd);
   const h = d.influx / annCap(SECTIONS[d.section].hole);
-  d.sicp = d.sidpp + Math.max(0, h) * (d.mw * 0.052 - influxFluid(d.depth).grad);
+  d.sicp = d.sidpp + Math.max(0, h) * (d.mw * 0.052 - influxFluid(d).grad);
 }
 
 /** Wait & Weight kill sheet from the shut-in readings. */
@@ -1044,14 +1339,14 @@ export function killSheet(s: FieldState): KillSheet {
   const d = s.drill;
   const env = ENVS[s.env];
   const sec = SECTIONS[d.section];
-  const tvd = d.depth + env.waterDepthFt;
+  const tvd = tvdAt(d) + env.waterDepthFt;
   const kmw = Math.ceil((d.mw + d.sidpp / (0.052 * tvd) + 0.05) * 10) / 10;
   const scrFlow = sec.flowRange[0] / 2;
   const scr = sppAt(s, scrFlow);
   const h = Math.max(1, d.influx / annCap(sec.hole));
   const influxGrad = d.mw * 0.052 - (d.sicp - d.sidpp) / h;
   const influxType = influxGrad < 0.25 ? "gas" : influxGrad < 0.38 ? "oil / gas mix" : "water";
-  const shoe = shoeDepth(d) || 120;
+  const shoe = tvdAt(d, shoeDepth(d)) || 120;
   return {
     tvd,
     sidpp: d.sidpp,
@@ -1070,8 +1365,260 @@ export function killSheet(s: FieldState): KillSheet {
 }
 
 /* ------------------------------------------------------------------ */
+/* Pad: several wells from one cellar                                  */
+/* ------------------------------------------------------------------ */
+
+export const wellName = (i: number) => `DS-${i + 1}`;
+
+function recordOf(s: FieldState): WellRecord {
+  const d = s.drill;
+  return {
+    name: wellName(s.wells.length),
+    plan: d.plan,
+    depth: d.depth,
+    sidetracks: d.sidetracks,
+    lost: d.lost,
+    cost: s.cost - s.wellStart.cost,
+    days: s.day - s.wellStart.day,
+    kicks: d.kicks,
+    incidents: d.incidents,
+    bits: d.bits,
+    fished: d.fished,
+  };
+}
+
+/** Every completed well on the pad, including the current one once its tree is on. */
+export function padWells(s: FieldState): WellRecord[] {
+  return s.done.tree ? [...s.wells, recordOf(s)] : s.wells;
+}
+
+/** Plans whose slot is still empty. */
+export function openPlans(s: FieldState): WellPlan[] {
+  const used = new Set([...s.wells.map((w) => w.plan), s.drill.plan]);
+  return PLAN_LIST.filter((p) => !used.has(p.id));
+}
+
+/** What the completed wells add up to. */
+export function padOf(s: FieldState) {
+  const wells = padWells(s).map((w) => PLANS[w.plan]);
+  const prod = wells.filter((w) => w.role === "producer");
+  const list = prod.length ? prod : [PLANS.vertical];
+  return {
+    producers: list.length,
+    injectors: wells.length - prod.length,
+    pi: list.reduce((a, w) => a + w.pi, 0),
+    /** Oil in place drained, stb. */
+    stoiip: ENVS[s.env].stoiip * wells.reduce((a, w) => a + w.volume, prod.length ? 0 : 1),
+  };
+}
+
+/** Facility sized for the number of wells tied in. */
+export function facilityOf(s: FieldState) {
+  const env = ENVS[s.env];
+  const pad = padOf(s);
+  const k = 1 + 0.55 * (pad.producers - 1);
+  return {
+    oilCap: env.oilCap * k,
+    liquidCap: env.liquidCap * k,
+    storage: env.storageBbl,
+    capex: env.facilityCapex * (1 + 0.28 * (pad.producers - 1) + 0.12 * pad.injectors),
+  };
+}
+
+/** Drilling totals over the whole pad. */
+export function drillTotals(s: FieldState) {
+  const d = s.drill;
+  const sum = (k: "kicks" | "incidents" | "bits" | "fished") => s.wells.reduce((a, w) => a + w[k], d[k]);
+  return {
+    wells: s.wells.length + (s.stage === "survey" || s.stage === "plan" || s.stage === "rigup" ? 0 : 1),
+    kicks: sum("kicks"),
+    incidents: sum("incidents"),
+    bits: sum("bits"),
+    fished: sum("fished"),
+    sidetracks: s.wells.reduce((a, w) => a + w.sidetracks.length, d.sidetracks.length),
+    footage: s.wells.reduce((a, w) => a + w.depth, d.depth),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Fishing                                                             */
+/* ------------------------------------------------------------------ */
+
+/** Replacement value of what is in the hole. */
+function fishValue(s: FieldState) {
+  const f = s.drill.fish;
+  if (!f || f.kind === "junk") return 0;
+  return (s.env === "onshore" ? 650_000 : 1_600_000) + (f.base - f.top) * 90;
+}
+
+/** Fishing crew and tool rental, $/day on top of the rig. */
+const FISHING_CREW = 22_000;
+
+/** Chance that an operation solves the problem, 0..1. */
+export function chanceOf(s: FieldState, id: string): number {
+  const d = s.drill;
+  const f = d.fish;
+  const clamp = (v: number) => Math.min(0.97, Math.max(0.1, v));
+  const deep = posAt(d, d.depth).inc > 45 ? 0.07 : 0;
+  switch (id) {
+    case "free":
+      return clamp(d.stuckBy === "diff" ? 0.3 - d.tries * 0.05 : 0.78 + d.tries * 0.1);
+    case "pill":
+      return clamp(0.76 - d.tries * 0.08);
+    case "overshot":
+      return f ? clamp(0.58 - f.attempts * 0.1 + (f.washed ? 0.22 : 0) + (f.dressed ? 0.16 : 0) - deep) : 0;
+    case "magnet":
+      return f ? (f.small ? 0.82 : 0.38) : 0;
+    case "basket":
+      return f ? clamp((f.small ? 0.78 : 0.68) - deep) : 0;
+    case "millup":
+      return 0.94;
+    default:
+      return 1;
+  }
+}
+
+/** Kick-off point for a sidetrack around the current fish, and whether it has to go through casing. */
+export function kickoff(s: FieldState) {
+  const d = s.drill;
+  const shoe = shoeDepth(d) || 250;
+  const top = d.fish ? d.fish.top : d.depth;
+  const open = top - shoe >= 260;
+  const ko = open ? Math.max(shoe + 90, top - 160) : Math.max(120, Math.min(shoe, top) - 170);
+  return { ko: Math.round(ko), window: !open && d.casingSet > 0 };
+}
+
+/** Fishing economics: the longest it pays to keep fishing before plugging back. */
+export function fishLimit(s: FieldState) {
+  const d = s.drill;
+  if (!d.fish || d.fish.kind === "junk") return null;
+  const { ko, window } = kickoff(s);
+  const rate = ENVS[s.env].dayRate + FISHING_CREW;
+  const redrill = (d.depth - ko) / Math.max(40, d.avgRop || 60) / 24 + 0.2;
+  const sidetrack = taskCost(s, TASK[window ? "window" : "sidetrack"]) + redrill * ENVS[s.env].dayRate;
+  const p = chanceOf(s, "overshot");
+  return { days: (p * sidetrack) / rate, spent: d.fish.days, sidetrack, redrill, rate, p };
+}
+
+/** Ways out of the current problem. */
+export function remedies(s: FieldState) {
+  const ids = ["free", "pill", "backoff", "overshot", "washover", "dress", "magnet", "basket", "millup", "sidetrack", "window"];
+  return ids
+    .filter((id) => canStart(s, id).ok)
+    .map((id) => ({ id, task: TASK[id], chance: CHANCY.has(id) ? chanceOf(s, id) : null, days: taskDays(s, TASK[id]), cost: taskCost(s, TASK[id]) }));
+}
+
+function loseString(s: FieldState, name: string, text: string, at?: number) {
+  const d = s.drill;
+  const shoe = shoeDepth(d) || 120;
+  const len = at ? d.depth - at : 280 + Math.random() * 720;
+  const top = Math.round(Math.max(Math.min(shoe + 40, d.depth - 120), d.depth - len));
+  d.fish = { kind: "string", name, top, base: d.depth, attempts: 0, washed: false, dressed: false, small: false, days: 0 };
+  d.status = "fish";
+  d.washout = 0;
+  d.flags.wash = false;
+  d.fatigue = 0.1;
+  d.stuckBy = "";
+  d.tries = 0;
+  d.rop = 0;
+  s.speed = 1;
+  pushEvent(s, "alarm", text.replace("{top}", Math.round(mdOf(s, top)).toLocaleString("en-US")), "twistoff");
+  setView(s, "bit");
+}
+
+function dropJunk(s: FieldState, small: boolean, text: string) {
+  const d = s.drill;
+  d.fish = { kind: "junk", name: small ? "a tong die" : "two bit cones", top: d.depth - 3, base: d.depth, attempts: 0, washed: false, dressed: false, small, days: 0 };
+  d.status = "fish";
+  d.rop = 0;
+  s.speed = 1;
+  pushEvent(s, "alarm", text, "junk");
+  setView(s, "bit");
+}
+
+function stick(s: FieldState, by: "pack" | "diff", text: string) {
+  const d = s.drill;
+  d.status = "stuck";
+  d.stuckBy = by;
+  d.tries = 0;
+  d.still = 0;
+  d.rop = 0;
+  s.speed = 1;
+  pushEvent(s, "alarm", text, "stuck");
+}
+
+/* ------------------------------------------------------------------ */
+/* Situation trainer                                                   */
+/* ------------------------------------------------------------------ */
+
+export type Situation = "kick" | "losses" | "packoff" | "diff" | "washout" | "twistoff" | "junk";
+
+export const SITUATIONS: { id: Situation; name: string; teaches: string }[] = [
+  { id: "kick", name: "Take a kick", teaches: "Spot the pit gain, shut in, read the pressures and kill the well." },
+  { id: "losses", name: "Lost circulation", teaches: "Mud disappears into fractures: cut the ECD or pump LCM." },
+  { id: "packoff", name: "Pack-off", teaches: "The hole closes around the string in a cuttings bed." },
+  { id: "diff", name: "Differential sticking", teaches: "Pressure holds the pipe against a permeable sand." },
+  { id: "washout", name: "Washout in the string", teaches: "SPP falls at constant strokes: find it before the pipe parts." },
+  { id: "twistoff", name: "Twist-off & fishing", teaches: "The string parts. Fish it with an overshot, or plug back and sidetrack." },
+  { id: "junk", name: "Junk in the hole", teaches: "Bit cones on bottom: magnet, junk basket or mill." },
+];
+
+export function canInject(s: FieldState): Availability {
+  const d = s.drill;
+  if (s.stage !== "drill" || d.status === "done") return { ok: false, reason: "Situations can be set while drilling." };
+  if (s.task) return { ok: false, reason: "Wait for the current operation to finish." };
+  if (d.depth < 800) return { ok: false, reason: "Drill past 800 ft first." };
+  if ((d.status !== "drilling" && d.status !== "off-bottom") || d.kick || d.losing || d.washout > 0 || d.lens > 0) return { ok: false, reason: "Deal with the current problem first." };
+  return { ok: true };
+}
+
+/** Instructor control: throw a problem at the crew. It does not count against the score. */
+export function inject(s: FieldState, id: Situation) {
+  if (!canInject(s).ok) return false;
+  const d = s.drill;
+  s.training = true;
+  s.speed = 1;
+  const at = Math.round(mdOf(s)).toLocaleString("en-US");
+  switch (id) {
+    case "kick":
+      d.lens = Math.max(0.1, Math.max(d.mw, d.ecd) + 0.5 - ppAt(geoAt(d)));
+      pushEvent(s, "warn", "Trainer: the bit has drilled into a pressured gas lens. Watch the pits and the flow-out.");
+      break;
+    case "losses":
+      if (d.flow < 300) d.flow = SECTIONS[d.section].flowRange[0];
+      d.lcmBonus += d.ecd - 0.4 - weakPoint(d);
+      pushEvent(s, "warn", "Trainer: natural fractures opened up in the hole. Watch the returns.");
+      break;
+    case "packoff":
+      d.cuttings = 1;
+      stick(s, "pack", `Trainer: the hole packed off around the string at ${at} ft. Pumps pressured up, no rotation.`);
+      break;
+    case "diff":
+      stick(s, "diff", `Trainer: differentially stuck at ${at} ft after a connection. Full returns, but no movement up, down or around.`);
+      break;
+    case "washout":
+      d.washout = 0.12;
+      d.flags.wash = false;
+      pushEvent(s, "info", "Trainer: a crack has opened in the drill string. Watch the stand-pipe pressure.");
+      break;
+    case "twistoff":
+      loseString(s, "drill collars and BHA", "Trainer: twist-off! Hookload and torque dropped. Top of fish at {top} ft MD.");
+      break;
+    case "junk":
+      dropJunk(s, false, "Trainer: two roller cones came off the bit. Erratic torque and no progress: junk in the hole.");
+      break;
+  }
+  return true;
+}
+
+/* ------------------------------------------------------------------ */
 /* Actions                                                             */
 /* ------------------------------------------------------------------ */
+
+/** Operations that can be run any number of times. */
+const REPEAT = new Set(["trip", "lcm", "free", "shutin", "kill", "pill", "backoff", "washout", "overshot", "washover", "dress", "magnet", "basket", "millup", "sidetrack", "window", "skid"]);
+/** Operations whose outcome is a matter of chance. */
+const CHANCY = new Set(["free", "pill", "overshot", "magnet", "basket", "millup"]);
 
 export type Availability = { ok: boolean; reason?: string };
 
@@ -1079,11 +1626,11 @@ export function canStart(s: FieldState, id: string): Availability {
   const t = TASK[id];
   if (!t) return { ok: false };
   if (s.task) return { ok: false, reason: "Another operation is in progress." };
-  if (s.done[id] && !["trip", "lcm", "free", "shutin", "kill"].includes(id)) return { ok: false, reason: "Done." };
+  if (s.done[id] && !REPEAT.has(id)) return { ok: false, reason: "Done." };
   if (t.stage !== s.stage) return { ok: false, reason: "Not in this phase." };
   const d = s.drill;
   if (!t.dynamic) {
-    const list = stageTasks(s.stage, s.env);
+    const list = tasksFor(s);
     const i = list.findIndex((x) => x.id === id);
     if (list.slice(0, i).some((x) => !s.done[x.id])) return { ok: false, reason: "Finish the earlier steps first." };
     return { ok: true };
@@ -1098,7 +1645,28 @@ export function canStart(s: FieldState, id: string): Availability {
     case "trip":
       return d.bitWear > 0.45 && (d.status === "drilling" || d.status === "off-bottom") && !d.kick ? { ok: true } : { ok: false };
     case "free":
-      return d.status === "stuck" ? { ok: true } : { ok: false };
+      return { ok: d.status === "stuck" };
+    case "pill":
+      return { ok: d.status === "stuck" && d.stuckBy === "diff" };
+    case "backoff":
+      return { ok: d.status === "stuck" && d.tries > 0 };
+    case "washout":
+      return { ok: d.washout > 0 && Boolean(d.flags.wash) && (d.status === "drilling" || d.status === "off-bottom") && !d.kick };
+    case "overshot":
+      return { ok: d.status === "fish" && d.fish?.kind === "string" };
+    case "washover":
+      return { ok: d.status === "fish" && d.fish?.kind === "string" && !d.fish.washed };
+    case "dress":
+      return { ok: d.status === "fish" && d.fish?.kind === "string" && !d.fish.dressed };
+    case "magnet":
+    case "basket":
+    case "millup":
+      return { ok: d.status === "fish" && d.fish?.kind === "junk" };
+    case "sidetrack":
+    case "window":
+      return { ok: d.status === "fish" && d.fish?.kind === "string" && kickoff(s).window === (id === "window") };
+    case "skid":
+      return { ok: Boolean(s.done.tree) && !s.done.rigdown && openPlans(s).length > 0 };
     case "esp":
       return s.prod.online && !s.prod.espInstalled && !s.prod.ended ? { ok: true } : { ok: false };
     default:
@@ -1113,15 +1681,25 @@ export function startTask(s: FieldState, id: string) {
   if (!canStart(s, id).ok) return false;
   const t = TASK[id];
   s.task = { id, t: 0, dur: t.dur };
+  if (CHANCY.has(id)) s.task.ok = Math.random() < chanceOf(s, id);
   if (t.view) setView(s, t.view);
   if (id === "esp") s.prod.online = false;
   return true;
 }
 
-function taskDays(s: FieldState, t: TaskDef) {
+/** Move the rig to another slot and start the chosen well. */
+export function skidTo(s: FieldState, plan: PlanId) {
+  if (!openPlans(s).some((p) => p.id === plan) || !canStart(s, "skid").ok) return false;
+  s.nextPlan = plan;
+  return startTask(s, "skid");
+}
+
+/** Rig days an operation takes. */
+export function taskDays(s: FieldState, t: TaskDef) {
   return typeof t.days === "function" ? t.days(s) : t.days;
 }
-function taskCost(s: FieldState, t: TaskDef) {
+/** Cost of an operation including the day rate, $. */
+export function taskCost(s: FieldState, t: TaskDef) {
   const fixed = typeof t.cost === "function" ? t.cost(s) : (t.cost ?? 0);
   return fixed + (t.rig ? taskDays(s, t) * ENVS[s.env].dayRate : 0);
 }
@@ -1135,8 +1713,13 @@ function finishTask(s: FieldState) {
   s.done[t.id] = true;
   s.day += days;
   s.cost += cost;
-  if (t.npt) s.npt += days;
+  if (t.npt && !s.training) s.npt += days;
   const d = s.drill;
+  const ok = run.ok !== false;
+  if (d.fish) {
+    d.fish.days += days;
+    s.cost += days * FISHING_CREW;
+  }
   const env = ENVS[s.env];
 
   switch (t.id) {
@@ -1171,7 +1754,7 @@ function finishTask(s: FieldState) {
       break;
     }
     case "kill": {
-      const kmw = d.kill?.kmw ?? Math.ceil((ppAt(d.depth) + 0.3) * 10) / 10;
+      const kmw = d.kill?.kmw ?? Math.ceil((porePressure(d) + 0.3) * 10) / 10;
       d.mw = Math.max(d.mw, kmw);
       d.kill = null;
       d.gainRate = 0;
@@ -1179,6 +1762,7 @@ function finishTask(s: FieldState) {
       d.pit = PIT_BASE;
       d.influx = 0;
       d.kick = false;
+      d.lens = 0;
       d.sidpp = d.sicp = 0;
       d.status = "off-bottom";
       d.flow = SECTIONS[d.section].flowRange[0];
@@ -1186,7 +1770,7 @@ function finishTask(s: FieldState) {
       break;
     }
     case "lcm":
-      d.lcmBonus += 0.5;
+      d.lcmBonus = Math.max(0, d.lcmBonus) + 0.5;
       d.losing = false;
       d.lossRate = 0;
       pushEvent(s, "good", "LCM pill spotted. The loss zone is plugged; keep ECD down.");
@@ -1194,14 +1778,135 @@ function finishTask(s: FieldState) {
     case "trip":
       d.bitWear = 0;
       d.bits++;
+      d.fatigue *= 0.35;
+      d.washout = 0;
+      d.flags.wash = false;
       d.status = "off-bottom";
-      pushEvent(s, "info", `New bit #${d.bits} on bottom.`);
+      if (Math.random() < 0.035 && !d.flags.die && d.depth > 800) {
+        d.flags.die = true;
+        dropJunk(s, true, "A tong die slipped through the rotary table during the trip and fell to bottom. It will wreck the new bit: get it out first.");
+        break;
+      }
+      pushEvent(s, "info", `New bit #${d.bits} on bottom. The string was inspected on the way out.`);
       break;
     case "free":
-      d.cuttings = 0.25;
+    case "pill":
+      if (!ok) {
+        d.tries++;
+        pushEvent(
+          s,
+          "warn",
+          t.id === "pill"
+            ? "The pill soaked for hours but the pipe has not moved. Try again, or back off above the stuck point."
+            : d.stuckBy === "diff"
+              ? "Jarring did not move it: the mud pressure still holds the pipe against the sand. Spot a freeing pill."
+              : "The string moved a few feet and packed off again. Work it once more, or back off above the stuck point.",
+          "miss",
+        );
+        break;
+      }
+      d.cuttings = Math.min(d.cuttings, 0.25);
       d.status = "off-bottom";
-      pushEvent(s, "info", "Pipe free. Circulate clean before drilling ahead.");
+      d.stuckBy = "";
+      d.tries = 0;
+      d.still = 0;
+      pushEvent(s, "good", t.id === "pill" ? "The pill worked: the jars fired and the string came free." : "Pipe free. Circulate clean before drilling ahead.", "free");
       break;
+    case "washout":
+      d.washout = 0;
+      d.flags.wash = false;
+      d.fatigue *= 0.25;
+      d.status = "off-bottom";
+      pushEvent(s, "good", "Washed-out joint found and laid down before it parted. Stand-pipe pressure is back to normal.", "free");
+      break;
+    case "backoff":
+      loseString(s, "stuck drill collars and BHA", "String backed off and pulled out. The stuck collars stay in the hole: top of fish at {top} ft MD.", d.depth - 420 - Math.random() * 260);
+      break;
+    case "overshot":
+    case "magnet":
+    case "basket":
+    case "millup": {
+      const f = d.fish!;
+      if (!ok) {
+        f.attempts++;
+        pushEvent(
+          s,
+          "warn",
+          t.id === "overshot"
+            ? f.attempts === 1
+              ? "The overshot could not get a grip: the fish top is ragged or packed in. Milling the top or washing over improves the odds."
+              : "The grapple slipped off again. Check the economics: every run costs another round trip."
+            : t.id === "magnet"
+              ? "The magnet came up with a few shavings only. The junk is too heavy for it."
+              : t.id === "basket"
+                ? "The junk basket came back with a core but no steel. Run it again, or mill the junk up."
+                : "Some steel is still turning under the mill. One more run should finish it.",
+          "miss",
+        );
+        break;
+      }
+      const what =
+        f.kind === "string"
+          ? `Fish on! ${Math.round(f.base - f.top).toLocaleString("en-US")} ft of ${f.name} recovered`
+          : t.id === "millup"
+            ? "The junk is milled up and circulated out"
+            : `Junk recovered: ${f.name}`;
+      pushEvent(s, "good", `${what} after ${f.days.toFixed(1)} days. Run back in and drill ahead.`, "fished");
+      d.fish = null;
+      d.fished++;
+      d.bitWear = 0;
+      d.bits++;
+      d.cuttings = 0.15;
+      d.status = "off-bottom";
+      break;
+    }
+    case "washover":
+      d.fish!.washed = true;
+      pushEvent(s, "info", "Washed over the fish: it is clean and loose all round. The next overshot run has a much better chance.");
+      break;
+    case "dress":
+      d.fish!.dressed = true;
+      pushEvent(s, "info", "Fish top milled square. Steel shavings on the ditch magnets, and the overshot can now swallow it.");
+      break;
+    case "sidetrack":
+    case "window": {
+      const k = kickoff(s);
+      d.lost = [...d.lost, { ko: k.ko, to: d.depth, n: d.sidetracks.length, fish: d.fish ? { top: d.fish.top, base: d.fish.base } : null, window: k.window }];
+      d.sidetracks = [...d.sidetracks, k.ko];
+      pushEvent(
+        s,
+        "good",
+        k.window
+          ? `Window milled through the casing at ${Math.round(mdOf(s, k.ko)).toLocaleString("en-US")} ft. The new hole is in fresh rock, clear of the fish.`
+          : `Kicked off the cement plug at ${Math.round(mdOf(s, k.ko)).toLocaleString("en-US")} ft. The old hole and the fish are left behind.`,
+        "sidetrack",
+      );
+      d.depth = k.ko;
+      d.fish = null;
+      d.trace = d.trace.filter((x) => x.d <= k.ko);
+      d.bitWear = 0;
+      d.bits++;
+      d.cuttings = 0;
+      d.fatigue = 0.1;
+      d.status = "off-bottom";
+      break;
+    }
+    case "skid": {
+      const plan = PLANS[s.nextPlan || openPlans(s)[0].id];
+      s.wells = [...s.wells, recordOf(s)];
+      s.wellStart = { cost: s.cost, day: s.day };
+      s.nextPlan = "";
+      s.drill = initialDrill(plan.id);
+      s.drill.flow = SECTIONS[0].flowRange[0];
+      for (const k of Object.keys(s.done)) {
+        const stage = TASK[k]?.stage;
+        if (k !== "test" && (stage === "drill" || stage === "evaluate" || stage === "complete")) delete s.done[k];
+      }
+      s.stage = "drill";
+      setView(s, "section");
+      pushEvent(s, "info", `Rig over slot ${plan.slot}. Spud ${wellName(s.wells.length)}: ${plan.name.toLowerCase()}.`, "spud");
+      break;
+    }
     case "condition":
       pushEvent(s, "info", "Hole clean and conditioned for logging.");
       break;
@@ -1209,6 +1914,17 @@ function finishTask(s: FieldState) {
       pushEvent(s, "good", "Logs recorded from TD to the intermediate shoe.");
       break;
     case "petro":
+      if (s.wells.length) {
+        const w = PLANS[d.plan];
+        pushEvent(
+          s,
+          "good",
+          w.role === "injector"
+            ? "Logs confirm clean, water-filled sand below the oil-water contact: a good place to inject."
+            : `${Math.round(w.perf[1] - w.perf[0]).toLocaleString("en-US")} ft of oil pay along the well. The development plan holds.`,
+        );
+        break;
+      }
       pushEvent(s, "good", `Discovery! ${RESERVOIR.owc - RESERVOIR.goc} ft of oil pay below a ${RESERVOIR.goc - RESERVOIR.top} ft gas cap. Porosity 24%, water saturation 22%.`, "discovery");
       break;
     case "test": {
@@ -1217,14 +1933,15 @@ function finishTask(s: FieldState) {
       break;
     }
     case "perforate":
-      pushEvent(s, "good", `Perforated ${RESERVOIR.perfTop.toLocaleString("en-US")}–${RESERVOIR.perfBase.toLocaleString("en-US")} ft at 12 shots per foot.`);
+      pushEvent(s, "good", `Perforated ${PLANS[d.plan].perf.map((x) => Math.round(mdOf(s, x)).toLocaleString("en-US")).join("–")} ft MD at 12 shots per foot.`);
       break;
     case "rigdown":
-      pushEvent(s, "info", `Rig released after ${Math.round(s.day)} days. Well cost so far: ${fmtMoney(s.cost)}.`);
+      pushEvent(s, "info", `Rig released after ${Math.round(s.day)} days with ${s.wells.length + 1} well${s.wells.length ? "s" : ""} on the pad. Spent so far: ${fmtMoney(s.cost)}.`);
       break;
     case "commission": {
       const p = s.prod;
       p.online = true;
+      p.pi = env.pi * padOf(s).pi;
       p.capex = s.cost;
       p.cash = -s.cost;
       pushEvent(s, "good", `${env.facilityName} commissioned. Opening the choke: first oil!`, "first-oil");
@@ -1244,12 +1961,16 @@ function finishTask(s: FieldState) {
         d.casingSet = i + 1;
         d.lcmBonus = 0;
         d.cuttings = 0;
+        d.washout = 0;
+        d.flags.wash = false;
+        d.fatigue *= 0.5;
+        d.still = 0;
         if (i < SECTIONS.length - 1) {
           d.section = i + 1;
           d.status = "off-bottom";
           const next = SECTIONS[d.section];
           d.flow = next.flowRange[0];
-          pushEvent(s, "good", `${SECTIONS[i].casing} casing cemented at ${SECTIONS[i].to.toLocaleString("en-US")} ft. Next: ${next.holeLabel} ${next.name.toLowerCase()} hole.`);
+          pushEvent(s, "good", `${SECTIONS[i].casing} casing cemented at ${Math.round(mdOf(s, sectionEnd(d, i))).toLocaleString("en-US")} ft MD. Next: ${next.holeLabel} ${next.name.toLowerCase()} hole.`);
         } else {
           d.status = "done";
           pushEvent(s, "good", `Well at TD and cased. ${d.kicks} kick${d.kicks === 1 ? "" : "s"}, ${s.npt.toFixed(1)} days of non-productive time.`, "td");
@@ -1277,6 +1998,8 @@ export function advanceStage(s: FieldState) {
   if (s.stage === "drill") {
     const d = s.drill;
     d.flow = SECTIONS[0].flowRange[0];
+    // The well's own cost and time start at spud: the survey and the rig move belong to the whole pad.
+    if (!s.wells.length) s.wellStart = { cost: s.cost, day: s.day };
     pushEvent(s, "info", `Spud! ${SECTIONS[0].holeLabel} hole. Set WOB and RPM, then drill ahead.`, "spud");
   }
   return true;
@@ -1301,8 +2024,12 @@ function stepDrill(s: FieldState, h: number) {
   s.cost += (env.dayRate * h) / 24;
 
   const sec = SECTIONS[d.section];
-  const f = formationAt(d.depth);
-  const pp = ppAt(d.depth);
+  const { tvd, geo, inc } = posAt(d, d.depth);
+  const f = formationAt(geo);
+  const pp = ppAt(geo) + d.lens;
+  const permeable = f.permeable || d.lens > 0;
+  const minFlow = minFlowOf(d);
+  const end = sectionEnd(d, d.section);
 
   // Mud weight drifts toward target: weighting up takes time.
   const rate = d.mwTarget > d.mw ? 0.5 : 0.9;
@@ -1318,7 +2045,7 @@ function stepDrill(s: FieldState, h: number) {
   if (onBottom) {
     const overbalance = d.mw - pp;
     const cleaning = 1 - 0.55 * d.cuttings;
-    const live = d.wob > 2 && d.rpm > 10 && pumping > sec.minFlow * 0.35;
+    const live = d.wob > 2 && d.rpm > 10 && pumping > minFlow * 0.35;
     d.rop = live
       ? 85 *
         f.drill *
@@ -1327,12 +2054,16 @@ function stepDrill(s: FieldState, h: number) {
         Math.exp(-0.32 * Math.max(-1.2, overbalance)) *
         (1 - 0.78 * d.bitWear) *
         Math.pow(17.5 / sec.hole, 0.25) *
+        // Weight transfers poorly along a high-angle hole.
+        (1 - 0.12 * Math.sin((inc * Math.PI) / 180)) *
+        (1 - 0.35 * d.washout) *
         cleaning
       : 0;
     d.rop = Math.min(d.rop, 320);
     const before = d.depth;
-    d.depth = Math.min(sec.to, d.depth + d.rop * h);
+    d.depth = Math.min(end, d.depth + d.rop * h);
     const drilled = d.depth - before;
+    if (d.lens > 0 && !d.kick) d.lens = Math.max(0, d.lens - drilled * 0.004);
     d.bitWear = Math.min(1, d.bitWear + (drilled / (6500 * Math.sqrt(f.drill))) * Math.sqrt(d.rpm / 110) * (0.6 + d.wob / 60));
     d.avgRop = d.avgRop * 0.97 + d.rop * 0.03;
 
@@ -1343,16 +2074,18 @@ function stepDrill(s: FieldState, h: number) {
       s.speed = 1;
     }
     // Cuttings bed: generation vs removal.
-    const gen = (d.rop / 90) * Math.pow(sec.hole / 12.25, 2) * 0.55;
-    const removal = Math.max(0, pumping / sec.minFlow - 0.6) * 1.15;
+    const gen = (d.rop / 90) * Math.pow(sec.hole / 12.25, 1.2) * 0.5;
+    const removal = Math.max(0, pumping / minFlow - 0.45) * 1.5;
     d.cuttings = Math.min(1, Math.max(0, d.cuttings + (gen - removal) * h));
   } else {
     d.rop = 0;
-    if (pumping > 0) d.cuttings = Math.max(0, d.cuttings - (pumping / sec.minFlow) * 0.6 * h);
+    if (pumping > 0) d.cuttings = Math.max(0, d.cuttings - (pumping / minFlow) * 0.6 * h);
   }
 
+  stepHazards(s, h, { onBottom, pumping, permeable, tvd, pp, inc, f });
+
   // Underbalanced shale: cavings, tight hole.
-  if (!f.permeable && pp > d.mw + 0.25 && d.depth > 1000 && d.status !== "shut-in") {
+  if (!permeable && pp > d.mw + 0.25 && d.depth > 1000 && d.status !== "shut-in") {
     d.cuttings = Math.min(1, d.cuttings + 0.35 * h);
     if (!d.flags[`cav-${f.id}`]) {
       d.flags[`cav-${f.id}`] = true;
@@ -1362,34 +2095,29 @@ function stepDrill(s: FieldState, h: number) {
   }
 
   // Stuck pipe.
-  if (onBottom && d.cuttings >= 0.98) {
-    d.status = "stuck";
-    d.rop = 0;
-    pushEvent(s, "alarm", "Pack-off! The string is stuck in a cuttings bed. Flow was too low to clean the hole.");
-    s.speed = 1;
-  }
+  if (d.status === "drilling" && d.cuttings >= 0.98) stick(s, "pack", "Pack-off! The string is stuck in a cuttings bed. Flow was too low to clean the hole.");
 
   let gain = 0;
   // Kick: permeable rock with pressure above the bottom-hole pressure.
   const bhpEmw = d.status === "shut-in" ? Infinity : pumping > 50 ? d.ecd : d.mw;
   const under = pp - bhpEmw;
-  if (f.permeable && under > 0 && d.status !== "shut-in") {
-    const q = 34 * under * (f.id === "reservoir" ? 2.5 : 1);
+  if (permeable && under > 0 && d.status !== "shut-in" && d.status !== "fish" && d.status !== "stuck") {
+    const q = 34 * under * (f.id === "reservoir" || d.lens > 0 ? 2.5 : 1);
     gain += q;
     d.influx += q * h;
     d.pit += q * h;
     if (!d.kick && d.influx > 3) {
       d.kick = true;
-      d.kicks++;
+      if (!s.training) d.kicks++;
       d.status = d.status === "drilling" ? "off-bottom" : d.status;
       pushEvent(s, "alarm", `KICK! Pit gain ${d.influx.toFixed(1)} bbl and flow out rising in the ${f.name.toLowerCase()}. Shut the well in!`, "kick");
       s.speed = 1;
     }
     if (d.influx > 60) {
-      d.incidents++;
+      if (!s.training) d.incidents++;
       d.status = "shut-in";
       shutInPressures(s);
-      s.npt += 2;
+      if (!s.training) s.npt += 2;
       s.day += 2;
       s.cost += env.dayRate * 2 + 1_500_000;
       d.kill = killSheet(s);
@@ -1420,7 +2148,7 @@ function stepDrill(s: FieldState, h: number) {
   d.flowOut = pumping > 0 ? Math.max(0, 100 + (d.gainRate * 42 * 100) / (pumping * 60)) : d.kick && d.status !== "shut-in" ? 12 : 0;
 
   // Mud logging: total gas rises as overbalance shrinks and in hydrocarbon-bearing rock.
-  const gasBase = f.id === "reservoir" ? (d.depth < RESERVOIR.owc ? 120 : 15) : f.id === "seal" ? 8 : f.lith === "shale" ? 3 : 1.5;
+  const gasBase = f.id === "reservoir" ? (tvd < RESERVOIR.owc ? 120 : 15) : f.id === "seal" ? 8 : f.lith === "shale" ? 3 : 1.5;
   const gasTarget = pumping > 0 ? gasBase * (onBottom ? 1 : 0.35) * (1 + Math.max(0, 0.6 - (d.mw - pp)) * 4) + (d.kick ? 300 : 0) : d.gas;
   d.gas += (gasTarget - d.gas) * Math.min(1, h * 3);
 
@@ -1429,7 +2157,7 @@ function stepDrill(s: FieldState, h: number) {
     const dexp = Math.log10(d.rop / (60 * d.rpm)) / Math.log10((12 * d.wob * 1000) / (1e6 * sec.hole));
     d.dxc = Math.max(0, dexp * (8.9 / Math.max(8.5, d.ecd)));
     const area = (Math.PI * sec.hole * sec.hole) / 4;
-    const tq = (2 + d.wob * sec.hole * 0.012 + d.depth * 0.0009) * 1000;
+    const tq = onBottomTorque(d, inc) * 1000;
     d.mse = ((d.wob * 1000) / area + (120 * Math.PI * d.rpm * tq) / (area * d.rop)) / 1000;
   }
   const lastT = d.trace[d.trace.length - 1];
@@ -1439,15 +2167,81 @@ function stepDrill(s: FieldState, h: number) {
 
   // Loads.
   const bf = 1 - d.mw / 65.5;
-  d.hookload = 70 + (d.depth + env.waterDepthFt) * 0.0215 * bf - (onBottom ? d.wob : 0);
-  d.torque = d.status === "stuck" ? 0 : onBottom ? (2 + d.wob * sec.hole * 0.012 + d.depth * 0.0009) * (1 + 1.6 * d.cuttings) : d.depth * 0.0005 * (1 + d.cuttings);
+  const pipe = d.status === "fish" && d.fish?.kind === "string" ? d.fish.top : d.depth;
+  // Only the vertical part of the string hangs on the hook; the rest lies on the hole wall.
+  const hang = pipe < d.depth ? tvdAt(d, pipe) : tvd + (d.depth - tvd) * 0.12;
+  const turning = d.status === "drilling";
+  d.hookload = 70 + (hang + env.waterDepthFt) * 0.0215 * bf - (turning ? d.wob : 0) + (d.status === "stuck" ? 60 : 0);
+  d.torque = d.status === "stuck" ? 0 : turning ? onBottomTorque(d, inc) * (1 + 1.6 * d.cuttings) : pipe * 0.0005 * (1 + d.cuttings);
 
-  if (d.status === "drilling" && d.depth >= sec.to - 0.01) {
+  // A trained situation is over once the string is moving freely again.
+  if (s.training && (d.status === "drilling" || d.status === "off-bottom") && !d.kick && !d.losing && d.washout === 0 && d.lens === 0) s.training = false;
+
+  if (d.status === "drilling" && d.depth >= end - 0.01) {
     d.status = "section-td";
     d.rop = 0;
     if (d.section === SECTIONS.length - 1) pushEvent(s, "good", `TD reached at ${Math.round(mdOf(s)).toLocaleString("en-US")} ft MD. Run the production casing.`);
     else pushEvent(s, "good", `Section TD at ${Math.round(mdOf(s)).toLocaleString("en-US")} ft MD. Pull out and run ${sec.casing} casing.`);
     s.speed = 1;
+  }
+}
+
+/** Surface torque on bottom in a clean hole, kft·lb. Pipe lying on the low side of the hole drags. */
+function onBottomTorque(d: DrillState, inc: number) {
+  return 2 + d.wob * SECTIONS[d.section].hole * 0.012 + d.depth * 0.0009 * (1 + 0.5 * Math.sin((inc * Math.PI) / 180));
+}
+
+/** String fatigue, washouts, twist-offs, lost cones, fractured limestone and differential sticking. */
+function stepHazards(s: FieldState, h: number, c: { onBottom: boolean; pumping: number; permeable: boolean; tvd: number; pp: number; inc: number; f: Formation }) {
+  const d = s.drill;
+  if (d.kick || d.status === "shut-in" || d.status === "stuck" || d.status === "fish") return;
+  const roll = (perHour: number) => Math.random() < perHour * h;
+
+  if (c.onBottom) {
+    d.still = 0;
+    d.fatigue += h * 0.012 * Math.pow(d.rpm / 120, 2) * Math.pow(Math.max(0, d.torque) / 18, 1.5) * (1 + c.inc / 45);
+    if (d.depth > 800 && d.washout === 0 && roll(0.11 * Math.pow(Math.max(0, d.fatigue - 0.4), 2))) {
+      d.washout = 0.02;
+      d.flags.wash = false;
+    }
+    if (d.bitWear > 0.9 && d.depth > 500 && roll(1.6 * (d.bitWear - 0.88))) {
+      dropJunk(s, false, "The worn-out bit lost two cones. Torque is erratic and the bit makes no progress: junk in the hole.");
+      return;
+    }
+    if (d.torque > 32 && roll(0.25 * (d.torque - 32))) {
+      loseString(s, "drill collars and BHA", "Twist-off! Torque exceeded the strength of a tool joint. Hookload and pressure dropped. Top of fish at {top} ft MD.");
+      return;
+    }
+    if (c.f.id === "limestone" && !d.flags.vug && !s.training && roll(0.0035)) {
+      d.flags.vug = true;
+      d.lcmBonus += d.ecd - 0.3 - weakPoint(d);
+      pushEvent(s, "warn", "The bit dropped two feet: an open fracture in the limestone. Returns are falling.");
+      s.speed = 1;
+    }
+  } else if (c.permeable && d.status === "off-bottom" && d.depth > shoeDepth(d) + 60) {
+    // Pipe at rest across permeable rock with a big overbalance gets held by the mud cake.
+    const dp = (d.mw - c.pp) * 0.052 * c.tvd;
+    d.still += h * (d.rpm > 40 ? 0.3 : 1);
+    if (dp > 450 && d.still > 0.8) {
+      if (!d.flags.still) {
+        d.flags.still = true;
+        pushEvent(s, "warn", `${Math.round(dp).toLocaleString("en-US")} psi of overbalance across a permeable sand with the string at rest. Keep it moving or it will stick.`);
+        s.speed = 1;
+      }
+      if (roll(((dp - 400) / 600) * 0.4))
+        stick(s, "diff", "Differentially stuck! Circulation is normal, but the pipe will not move up, down or around: the overbalance holds it in the filter cake.");
+    }
+  }
+
+  // A washout grows as the mud jet cuts the crack wider.
+  if (d.washout > 0 && c.pumping > 100) {
+    d.washout += h * 0.055 * (d.status === "drilling" ? 1 : 0.5);
+    if (d.washout > 0.22 && !d.flags.wash) {
+      d.flags.wash = true;
+      s.speed = 1;
+      pushEvent(s, "alarm", "Stand-pipe pressure is falling with the same pump strokes: washout in the drill string. Trip out before it parts.", "washout");
+    }
+    if (d.washout >= 1) loseString(s, "drill pipe, collars and BHA", "Twist-off! The washed-out joint parted. Hookload dropped by the weight of the lost string. Top of fish at {top} ft MD.");
   }
 }
 
@@ -1487,16 +2281,22 @@ function stepProd(s: FieldState, days: number) {
   s.day += days;
   const pi0 = reservoirPressure(s.env);
   const tvd = RESERVOIR.perfTop + env.waterDepthFt;
-  const rf = p.cumOil / env.stoiip;
-  p.pr = pi0 - (pi0 - PAB) * Math.pow(Math.min(1, rf / RF_MAX), 0.85);
+  const pad = padOf(s);
+  const fac = facilityOf(s);
+  const support = pad.injectors > 0 ? 1 : 0;
+  const rf = p.cumOil / pad.stoiip;
+  // Injected water replaces part of the produced volume, so pressure falls more slowly and more oil is swept out.
+  p.pr = pi0 - (pi0 - PAB) * Math.pow(Math.min(1, rf / (RF_MAX + 0.08 * support)), 0.85) * (1 - 0.42 * support);
   const pb = pi0 * 0.62;
-  p.wc = rf < 0.06 ? 0 : Math.min(0.94, Math.pow((rf - 0.06) / 0.27, 1.25));
+  // Horizontal wells draw the reservoir down less, so water cones in later.
+  const rfw = pad.pi > 2.5 ? 0.08 : 0.06;
+  p.wc = rf < rfw ? 0 : Math.min(0.94, Math.pow((rf - rfw) / (0.27 + 0.06 * support), 1.25));
   p.gor = p.pr >= pb ? 650 : 650 + (pb - p.pr) * 1.7;
 
   // Flowing bottom-hole pressure: wellhead + fluid column, or the ESP's intake pressure.
   const { grad, pwh, floor: pwfMin } = liftOf(s);
   const choke = p.choke / 100;
-  p.dead = !p.esp && p.pr <= pwfMin + 40;
+  p.dead = !p.esp && p.pr <= pwfMin + 110;
   let liquid = 0;
   if (!p.dead && choke > 0) {
     p.pwf = pwfMin + (p.pr - pwfMin) * Math.pow(1 - choke, 1.4);
@@ -1506,27 +2306,28 @@ function stepProd(s: FieldState, days: number) {
   }
   let oil = liquid * (1 - p.wc);
   p.constrained = false;
-  if (oil > env.oilCap) {
-    oil = env.oilCap;
+  if (oil > fac.oilCap) {
+    oil = fac.oilCap;
     p.constrained = true;
   }
-  if (oil / Math.max(0.05, 1 - p.wc) > env.liquidCap) {
-    oil = env.liquidCap * (1 - p.wc);
+  if (oil / Math.max(0.05, 1 - p.wc) > fac.liquidCap) {
+    oil = fac.liquidCap * (1 - p.wc);
     p.constrained = true;
   }
   const water = p.wc >= 1 ? 0 : (oil * p.wc) / (1 - p.wc);
   p.oil = oil;
   p.water = water;
+  p.winj = support && oil > 0 ? (oil * 1.25 + water) * 0.9 : 0;
   p.gas = (oil * p.gor) / 1e6;
   p.cumOil += oil * days;
   p.cumWater += water * days;
   p.cumGas += p.gas * days;
   p.peak = Math.max(p.peak, oil);
   p.revenueDay = oil * p.price;
-  p.opexDay = oil * env.opexPerBbl + (p.esp ? 2500 : 0) + (water * 0.6);
+  p.opexDay = oil * env.opexPerBbl + (p.esp ? 2500 * pad.producers : 0) + water * 0.6 + p.winj * 0.35;
   p.cumOpex += p.opexDay * days;
   p.cash += (p.revenueDay - p.opexDay) * days;
-  p.thp = p.dead || choke <= 0 ? (p.dead ? 0 : Math.max(0, p.pr - grad * tvd)) : Math.max(60, pwh * (0.55 + 0.9 * (1 - choke)) * Math.min(1.4, liquid / 4000 + 0.6));
+  p.thp = p.dead || choke <= 0 ? (p.dead ? 0 : Math.max(0, p.pr - grad * tvd)) : Math.max(60, pwh * (0.55 + 0.9 * (1 - choke)) * Math.min(1.4, liquid / (4000 * pad.producers) + 0.6));
   // Onshore EPF has no gas export: what the generators don't burn is flared. FPSOs reinject most of it.
   p.fuel = Math.min(p.gas, s.env === "onshore" ? 0.8 : 3.5);
   p.flared = s.env === "onshore" ? Math.max(0, p.gas - p.fuel) : Math.max(0, p.gas - p.fuel) * 0.04;
@@ -1575,7 +2376,7 @@ function stepProd(s: FieldState, days: number) {
   }
   if (p.constrained && !m.cap) {
     m.cap = true;
-    pushEvent(s, "info", `Facility at capacity (${fmtK(env.oilCap)} bopd oil / ${fmtK(env.liquidCap)} blpd liquid).`);
+    pushEvent(s, "info", `Facility at capacity (${fmtK(fac.oilCap)} bopd oil / ${fmtK(fac.liquidCap)} blpd liquid).`);
   }
   const econLimit = (env.opexPerBbl * 1.0 + 2) * 12;
   if (p.day > 400 && ((oil < econLimit && !p.dead) || p.day > 9000 || (p.dead && p.espInstalled))) {
@@ -1594,8 +2395,8 @@ function stepProd(s: FieldState, days: number) {
 /* ------------------------------------------------------------------ */
 
 /** Operations that stop in a storm: vessel and rig moves, heavy lifts and subsea work. */
-const MARINE = new Set(["acquire", "tow", "legs", "hull", "cantilever", "moor", "ballast", "riser", "rigdown", "tree", "commission"]);
-const LIFTS = new Set(["movein", "mast", "rigdown"]);
+const MARINE = new Set(["skid", "acquire", "tow", "legs", "hull", "cantilever", "moor", "ballast", "riser", "rigdown", "tree", "commission"]);
+const LIFTS = new Set(["skid", "movein", "mast", "rigdown"]);
 
 /** True when the current operation is waiting on weather. */
 export function weatherHolds(s: FieldState) {
@@ -1646,6 +2447,8 @@ export function advance(s: FieldState, realDt: number) {
     s.day += days;
     s.npt += days;
     s.weather.wow += days;
+    // Fast-forward also brings the end of the storm closer, so a wait costs the same at any speed.
+    s.weather.left = Math.max(0.001, s.weather.left - (k - realDt));
     if (TASK[s.task.id].rig || s.env !== "onshore") s.cost += ENVS[s.env].dayRate * days;
     return;
   }
@@ -1668,18 +2471,29 @@ export function tipOf(s: FieldState): string | null {
   if (s.stage === "drill") {
     if (d.status === "done") return null;
     const sec = SECTIONS[d.section];
-    const f = formationAt(d.depth);
-    const pp = ppAt(d.depth);
+    const { geo, inc } = posAt(d, d.depth);
+    const f = formationAt(geo);
+    const pp = porePressure(d);
+    const minFlow = minFlowOf(d);
+    if (d.status === "fish")
+      return d.fish?.kind === "junk"
+        ? "Never drill on junk: it destroys bits in minutes. Try the magnet for small pieces, the junk basket for cones, and mill it up if they will not come."
+        : "Compare the days spent with the economic limit. If the overshot keeps missing, wash over and mill the fish top, or cut your losses and sidetrack.";
+    if (d.washout > 0 && d.flags.wash) return "Pressure falling at constant strokes means mud is short-cutting through a hole in the pipe. Every hour makes a twist-off more likely.";
     if (d.status === "shut-in") return "Read SIDPP once it stabilises: kill mud weight = MW + SIDPP ÷ (0.052 × TVD). Hold casing pressure below MAASP.";
+    if (d.status === "stuck" && d.stuckBy === "diff") return "Full returns but no movement in any direction is the signature of differential sticking. Cut the overbalance and break the filter cake with a spotting fluid.";
     if (d.status === "stuck") return "Pack-offs come from poor hole cleaning. After freeing the pipe keep the annular velocity above the minimum.";
-    if (d.flow < sec.minFlow) return `Flow is below the ${sec.minFlow} gpm needed to lift cuttings in ${sec.holeLabel} hole. The cuttings bed will build.`;
-    if (f.id === "seal" || (d.depth > 6900 && d.depth < RESERVOIR.top))
+    if (d.flow < minFlow) return `Flow is below the ${minFlow} gpm needed to lift cuttings in ${sec.holeLabel} hole. The cuttings bed will build.`;
+    if (f.id === "seal" || (geo > 6900 && geo < RESERVOIR.top))
       return d.mw < pp + 0.3
         ? "Transition zone: a falling d-exponent, rising background gas and a drilling break mean pore pressure is climbing. Weight up ahead of it."
         : "Overbalance is good. Watch the d-exponent trend on the mud log for any reversal.";
-    if (d.depth > SECTIONS[1].to && d.mw < 11.4) return "The reservoir is overpressured (≈11.3 ppg). Get the mud weight up before you drill into it.";
+    if (geo > SECTIONS[1].to && d.mw < 11.4) return "The reservoir is overpressured (≈11.3 ppg). Get the mud weight up before you drill into it.";
     if (d.bitWear > 0.6) return "Worn bit: ROP is falling while MSE climbs. Compare the trip time to the time lost drilling slowly.";
     if (d.ecd > weakPoint(d) - 0.25) return "ECD is close to the shoe strength. Lower the flow or mud weight before you break the formation down.";
+    if (d.fatigue > 0.55) return "The string has many rotating hours at high torque. Ease the RPM and inspect it on the next trip: fatigue cracks become washouts.";
+    if (inc > 30 && inc < 65) return `Inclination ${Math.round(inc)}°: cuttings beds slide down the low side here. Hold at least ${minFlow} gpm and keep the string rotating.`;
+    if (inc >= 85) return "Landed. Stay between the gas cap above and the water below: every foot in the oil column adds inflow.";
     if (d.mse > 0 && d.mse > 3 * 30) return "High MSE: energy is going into friction, not rock. Try less WOB or more RPM.";
     return "Push WOB and RPM for ROP, but keep flow above the cleaning minimum and the ECD inside the window.";
   }
@@ -1687,6 +2501,7 @@ export function tipOf(s: FieldState): string | null {
     const p = s.prod;
     if (p.dead) return "Natural flow has stopped. Artificial lift (ESP) drops the flowing bottom-hole pressure so the well flows again.";
     if (p.constrained) return "The facility is full. Opening the choke further only depletes the reservoir without selling more oil.";
+    if (!p.espInstalled && p.pr - liftOf(s).floor < 600) return "Reservoir pressure is now barely above the weight of the fluid column. An ESP would restore the drawdown before the well dies.";
     if (p.wc > 0.5) return "High water cut: every barrel of water costs money to separate and dispose of. Watch the opex per day.";
     if (p.choke > 80) return "A wide-open choke gives the highest rate today but drains pressure and pulls water in sooner.";
     return "The nodal chart shows the operating point where the reservoir inflow (IPR) meets the tubing and choke (VLP).";
@@ -1699,7 +2514,7 @@ export function tipOf(s: FieldState): string | null {
 /* ------------------------------------------------------------------ */
 
 export function grade(s: FieldState) {
-  const d = s.drill;
+  const d = drillTotals(s);
   let score = 100;
   score -= d.kicks * 8 + d.incidents * 25;
   score -= Math.min(30, (s.npt / Math.max(1, s.day)) * 300);
