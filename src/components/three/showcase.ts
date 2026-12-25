@@ -121,6 +121,17 @@ export class Showcase {
     this.bottom = sectionEnd(d, 1) - 250;
   }
 
+  /** True once the scene draws: until then the page keeps showing its poster. */
+  get ready() {
+    return this.world.ready;
+  }
+
+  /** Cut the loop back to its opening shot on the rig (for a still frame). */
+  hold() {
+    this.loopT = 0;
+    this.path = 0;
+  }
+
   set night(v: number) {
     this.world.opts = { ...this.world.opts, nightLevel: v, night: v > 0.5 };
   }

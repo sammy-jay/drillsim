@@ -39,7 +39,16 @@ export type Shot = { pos: THREE.Vector3; target: THREE.Vector3 };
 
 type Tween = { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; t: number; dur: number };
 
+/** The water normal map is the same for every scene: paint it once per page load. */
+let waterCanvas: HTMLCanvasElement | null = null;
+
 function waterNormals() {
+  const t = new THREE.CanvasTexture(waterCanvas ?? (waterCanvas = paintWaterNormals()));
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+function paintWaterNormals() {
   // Tileable normal map from a sum of integer-frequency waves.
   const N = 256;
   const c = document.createElement("canvas");
@@ -65,17 +74,17 @@ function waterNormals() {
         dx += cs * kx;
         dy += cs * ky;
       }
-      const n = new THREE.Vector3(-dx * 0.09, -dy * 0.09, 1).normalize();
+      const nx = -dx * 0.09;
+      const ny = -dy * 0.09;
+      const len = Math.hypot(nx, ny, 1);
       const i = (y * N + x) * 4;
-      img.data[i] = (n.x * 0.5 + 0.5) * 255;
-      img.data[i + 1] = (n.y * 0.5 + 0.5) * 255;
-      img.data[i + 2] = (n.z * 0.5 + 0.5) * 255;
+      img.data[i] = ((nx / len) * 0.5 + 0.5) * 255;
+      img.data[i + 1] = ((ny / len) * 0.5 + 0.5) * 255;
+      img.data[i + 2] = ((1 / len) * 0.5 + 0.5) * 255;
       img.data[i + 3] = 255;
     }
   ctx.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
+  return c;
 }
 
 /** Break up the repeating wave pattern, and let the sheet slide open over the cutaway (uOpen 0..1). */
@@ -151,7 +160,14 @@ export class World {
   private envRT: THREE.WebGLRenderTarget | null = null;
   private envNight = -1;
   private lights: LightPool;
-  private warmed = false;
+  /** The sky changed enough that metal reflections need a new environment map. */
+  private envDirty = true;
+  /**
+   * Getting ready to draw: the section textures paint a slice per frame and the shaders compile
+   * in the background, so the page around the scene keeps responding. Nothing draws until both are done.
+   */
+  private painted = false;
+  private shaders: "cold" | "busy" | "ready" = "cold";
   private sun = new THREE.DirectionalLight("#fff4e0", 3);
   private hemi = new THREE.HemisphereLight("#cfe3ff", "#6b5a40", 1.1);
   private starField: THREE.Points;
@@ -462,6 +478,11 @@ export class World {
     return { ms: this.frameMs };
   }
 
+  /** True once the scene has everything it needs to draw (until then frames only advance the state). */
+  get ready() {
+    return this.painted && this.shaders === "ready";
+  }
+
   /** Lightning strikes so far (the audio plays thunder for each new one). */
   get lightning() {
     return this.lightningN;
@@ -542,22 +563,27 @@ export class World {
       this.water.material.uniforms.sunColor.value.set(night > 0.5 ? "#203050" : "#ffffff");
     }
     // Reflections for metal: regenerate the sky environment map when the light changes.
-    if (Math.abs(night - this.envNight) > 0.12 || this.envNight < 0) {
-      this.envNight = night;
-      this.skyScene.clear();
-      const s = new Sky();
-      s.scale.setScalar(1000);
-      s.material.uniforms.sunPosition.value.copy(sunDir);
-      s.material.uniforms.turbidity.value = 3.2;
-      s.material.uniforms.rayleigh.value = 1.1;
-      this.skyScene.add(s);
-      this.envRT?.dispose();
-      this.envRT = this.pmrem.fromScene(this.skyScene);
-      this.scene.environment = this.envRT.texture;
-      this.scene.environmentIntensity = THREE.MathUtils.lerp(0.1, 0.05, night);
-      s.geometry.dispose();
-      s.material.dispose();
-    }
+    if (Math.abs(night - this.envNight) > 0.12 || this.envNight < 0) this.envDirty = true;
+  }
+
+  /** Bakes the sky into the environment map for the current time of day. */
+  private bakeEnv() {
+    this.envDirty = false;
+    const night = this.night;
+    this.envNight = night;
+    this.skyScene.clear();
+    const s = new Sky();
+    s.scale.setScalar(1000);
+    s.material.uniforms.sunPosition.value.copy(this.sky.material.uniforms.sunPosition.value);
+    s.material.uniforms.turbidity.value = 3.2;
+    s.material.uniforms.rayleigh.value = 1.1;
+    this.skyScene.add(s);
+    this.envRT?.dispose();
+    this.envRT = this.pmrem.fromScene(this.skyScene);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.1, 0.05, night);
+    s.geometry.dispose();
+    s.material.dispose();
   }
 
   /* ---------------------------- camera ---------------------------- */
@@ -709,6 +735,8 @@ export class World {
       this.night = snap ? nightTarget : this.night + Math.sign(nightTarget - this.night) * Math.min(Math.abs(nightTarget - this.night), dt * 0.6);
       this.applySky(this.night);
     }
+    // One bake for the starting time of day (it snaps on the first frame), then on big changes.
+    if (this.envDirty) this.bakeEnv();
     this.sky.material.uniforms.time.value = t;
 
     // Weather: overcast sky, rain streaks, lightning.
@@ -1031,13 +1059,18 @@ export class World {
 
     this.scene.updateMatrixWorld();
     this.lights.update(this.controls.target);
-    if (!this.warmed) {
-      this.warmed = true;
-      this.post.warm();
+    // Paint in big slices: until the scene draws, nothing else on the page waits on these frames.
+    if (!this.painted) this.painted = this.earth.paint(performance.now() + 45);
+    if (this.shaders === "cold") {
+      this.shaders = "busy";
+      void this.post.warm().then(() => {
+        this.shaders = "ready";
+      });
     }
-    this.draw(dt);
+    const ready = this.ready;
+    if (ready) this.draw(dt);
     this.camera.position.sub(shake);
-    const showLabels = this.opts.labels && s.started;
+    const showLabels = this.opts.labels && s.started && ready;
     this.labelRenderer.domElement.style.display = showLabels ? "" : "none";
     if (showLabels) {
       // Fade labels by distance before drawing them: plant names from afar, small tools only up close.

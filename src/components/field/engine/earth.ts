@@ -140,11 +140,47 @@ function noiseTable() {
   return t;
 }
 
+/** White noise from integer pixel coordinates: far cheaper than `hash` for per-pixel grain. */
+function grain(x: number, y: number) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * Paints a texture a slice at a time so building a scene never blocks the page for long:
+ * `step(deadline)` paints until `performance.now()` passes the deadline and returns true
+ * once the texture is complete. Nothing may draw the texture before then.
+ */
+export type PaintJob = (deadline: number) => boolean;
+
+type Painted = { rock: HTMLCanvasElement; fluids: HTMLCanvasElement; lith: Uint8Array };
+/**
+ * Finished sections, kept between scenes: the landing, dashboard and Field Life show the
+ * same rock. Only one ground type (onshore or offshore) is kept, to bound the memory.
+ */
+const painted = new Map<string, Painted>();
+function keepPainted(key: string, p: Painted, onshore: boolean) {
+  const tag = onshore ? ":on" : ":off";
+  for (const k of painted.keys()) if (!k.endsWith(tag)) painted.delete(k);
+  painted.set(key + tag, p);
+}
+
 /**
  * Paints a vertical section. `rAt(col)` gives the horizontal distance from the crest for
- * each pixel column. Returns the rock canvas and a transparent fluids canvas.
+ * each pixel column. Returns the rock canvas, a transparent fluids canvas, the lithology
+ * texture and the job that paints them.
  */
-function paintSection(W: number, H: number, rAt: (col: number) => number, onshore: boolean) {
+function paintSection(key: string, W: number, H: number, rAt: (col: number) => number, onshore: boolean) {
+  const lithTexture = (data: Uint8Array) => {
+    const lt = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+    lt.magFilter = lt.minFilter = THREE.LinearFilter;
+    lt.needsUpdate = true;
+    return lt;
+  };
+  const done = painted.get(key + (onshore ? ":on" : ":off"));
+  if (done) return { rock: done.rock, fluids: done.fluids, lith: lithTexture(done.lith), step: (() => true) as PaintJob };
+
   const rock = document.createElement("canvas");
   rock.width = W;
   rock.height = H;
@@ -155,10 +191,13 @@ function paintSection(W: number, H: number, rAt: (col: number) => number, onshor
   const fctx = fl.getContext("2d")!;
   const img = rctx.createImageData(W, H);
   const fimg = fctx.createImageData(W, H);
+  const px = img.data;
+  const fpx = fimg.data;
   const cols = FORMATIONS.map((f) => rgb(f.color));
   // Lithology weights per pixel (clay, shale, sand, lime) for the close-up shader. Rows bottom-up.
   const lith = new Uint8Array(W * H * 4);
   const LCH: Record<string, number> = { clay: 0, shale: 1, sand: 2, lime: 3 };
+  const chan = FORMATIONS.map((f) => LCH[f.lith]);
   const soil = rgb(onshore ? "#3e2b1d" : "#4d5446");
   const ochre = rgb(onshore ? "#b9773e" : "#7a7a62");
   const tops = new Float32Array(FORMATIONS.length);
@@ -174,7 +213,7 @@ function paintSection(W: number, H: number, rAt: (col: number) => number, onshor
   // Everything is drawn in feet relative to the top of each layer, so bedding follows the fold.
   const across = (2 * HALF) / DS / W;
 
-  for (let x = 0; x < W; x++) {
+  const column = (x: number) => {
     const r = rAt(x);
     const xf = x * across;
     for (let k = 0; k < FORMATIONS.length; k++) tops[k] = FORMATIONS[k].top === 0 ? 0 : horizonDepth(FORMATIONS[k].top, r);
@@ -208,7 +247,7 @@ function paintSection(W: number, H: number, rAt: (col: number) => number, onshor
       }
       const edge = k > 0 && u < 26 ? 0.8 + (u / 26) * 0.2 : 1;
       // Compaction: rock darkens and tightens with depth.
-      v *= edge * (0.97 + hash(x * 0.37, y * 0.91) * 0.06) * (1 - 0.17 * (d / BOTTOM_FT));
+      v *= edge * (0.97 + grain(x, y) * 0.06) * (1 - 0.17 * (d / BOTTOM_FT));
       let [cr, cg, cb] = cols[k];
       if (k > 0 && u < ftPx) {
         // Blend the first pixel of a layer with the one above, and ink the contact.
@@ -237,31 +276,41 @@ function paintSection(W: number, H: number, rAt: (col: number) => number, onshor
         }
       }
       const li = ((H - 1 - y) * W + x) * 4;
-      lith[li + LCH[f.lith]] = 255;
-      img.data[i] = cr * v * (1 + warm * 0.25);
-      img.data[i + 1] = cg * v * (1 - warm * 0.1);
-      img.data[i + 2] = cb * v * (1 - warm * 0.35);
-      img.data[i + 3] = 255;
+      lith[li + chan[k]] = 255;
+      px[i] = cr * v * (1 + warm * 0.25);
+      px[i + 1] = cg * v * (1 - warm * 0.1);
+      px[i + 2] = cb * v * (1 - warm * 0.35);
+      px[i + 3] = 255;
 
       if (f.id === "reservoir") {
-        let c = [60, 140, 255, 48];
-        if (d < RESERVOIR.goc) c = [255, 92, 60, 165];
-        else if (d < RESERVOIR.owc) c = [40, 200, 90, 160];
-        if (Math.abs(d - RESERVOIR.owc) < 9 || Math.abs(d - RESERVOIR.goc) < 9) c[3] = 235;
-        // Fluids fill the pores unevenly.
-        fimg.data[i] = c[0];
-        fimg.data[i + 1] = c[1];
-        fimg.data[i + 2] = c[2];
-        fimg.data[i + 3] = c[3] * (0.75 + blot * 0.5);
+        // Gas over oil over water; fluids fill the pores unevenly.
+        const gas = d < RESERVOIR.goc;
+        const oil = !gas && d < RESERVOIR.owc;
+        const contact = Math.abs(d - RESERVOIR.owc) < 9 || Math.abs(d - RESERVOIR.goc) < 9;
+        fpx[i] = gas ? 255 : oil ? 40 : 60;
+        fpx[i + 1] = gas ? 92 : oil ? 200 : 140;
+        fpx[i + 2] = gas ? 60 : oil ? 90 : 255;
+        fpx[i + 3] = (contact ? 235 : gas ? 165 : oil ? 160 : 48) * (0.75 + blot * 0.5);
       }
     }
-  }
-  rctx.putImageData(img, 0, 0);
-  fctx.putImageData(fimg, 0, 0);
-  const lt = new THREE.DataTexture(lith, W, H, THREE.RGBAFormat);
-  lt.magFilter = lt.minFilter = THREE.LinearFilter;
-  lt.needsUpdate = true;
-  return { rock, fluids: fl, lith: lt };
+  };
+
+  let x = 0;
+  const step: PaintJob = (deadline) => {
+    if (x >= W) return true;
+    while (x < W) {
+      column(x++);
+      if ((x & 7) === 0 && performance.now() > deadline) return x >= W && finish();
+    }
+    return finish();
+  };
+  const finish = () => {
+    rctx.putImageData(img, 0, 0);
+    fctx.putImageData(fimg, 0, 0);
+    keepPainted(key, { rock, fluids: fl, lith }, onshore);
+    return true;
+  };
+  return { rock, fluids: fl, lith: lithTexture(lith), step };
 }
 
 function texture(c: HTMLCanvasElement) {
@@ -271,27 +320,38 @@ function texture(c: HTMLCanvasElement) {
   return t;
 }
 
-function unknownTexture() {
+let unknownCanvas: HTMLCanvasElement | null = null;
+function unknownTexture(): { tex: THREE.CanvasTexture; step: PaintJob } {
+  if (unknownCanvas) return { tex: texture(unknownCanvas), step: () => true };
   const c = document.createElement("canvas");
   c.width = 512;
   c.height = 272;
   const ctx = c.getContext("2d")!;
   const img = ctx.createImageData(c.width, c.height);
-  for (let y = 0; y < c.height; y++)
-    for (let x = 0; x < c.width; x++) {
-      const v = 30 + fbm(x * 0.02, y * 0.08) * 50 + hash(x, y) * 30 + Math.sin(y * 0.6 + fbm(x * 0.01, y * 0.01) * 8) * 10;
-      const i = (y * c.width + x) * 4;
-      img.data[i] = v * 0.85;
-      img.data[i + 1] = v * 0.9;
-      img.data[i + 2] = v;
-      img.data[i + 3] = 255;
+  let y = 0;
+  const step: PaintJob = (deadline) => {
+    for (; y < c.height; y++) {
+      if (performance.now() > deadline) return false;
+      for (let x = 0; x < c.width; x++) {
+        const v = 30 + fbm(x * 0.02, y * 0.08) * 50 + hash(x, y) * 30 + Math.sin(y * 0.6 + fbm(x * 0.01, y * 0.01) * 8) * 10;
+        const i = (y * c.width + x) * 4;
+        img.data[i] = v * 0.85;
+        img.data[i + 1] = v * 0.9;
+        img.data[i + 2] = v;
+        img.data[i + 3] = 255;
+      }
     }
-  ctx.putImageData(img, 0, 0);
-  ctx.fillStyle = "rgba(200,210,220,0.55)";
-  ctx.font = "600 22px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("SUBSURFACE NOT YET IMAGED", c.width / 2, 70);
-  return texture(c);
+    if (unknownCanvas !== c) {
+      ctx.putImageData(img, 0, 0);
+      ctx.fillStyle = "rgba(200,210,220,0.55)";
+      ctx.font = "600 22px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("SUBSURFACE NOT YET IMAGED", c.width / 2, 70);
+      unknownCanvas = c;
+    }
+    return true;
+  };
+  return { tex: texture(c), step };
 }
 
 /**
@@ -378,6 +438,8 @@ export type Earth = {
   road: THREE.Mesh | null;
   /** Depth scale on the cutaway, shown with x-ray. */
   ruler: THREE.Group;
+  /** Paints the section textures a slice at a time; true once all are done. Don't draw the earth before. */
+  paint: PaintJob;
 };
 
 /** Formation at a point on (or behind) the cutaway, or null above the ground. */
@@ -457,9 +519,18 @@ export function buildEarth(env: Env): Earth {
 
   // Cross-section walls.
   const onshore = env === "onshore";
-  const face = paintSection(2048, 1088, (col) => Math.abs((col / 2047) * 2 * HALF - HALF), onshore);
-  const side = paintSection(512, 544, (col) => Math.hypot(HALF, (col / 511) * PIT), onshore);
-  const front = paintSection(1024, 544, (col) => Math.hypot((col / 1023) * 2 * HALF - HALF, PIT), onshore);
+  const face = paintSection("face", 2048, 1088, (col) => Math.abs((col / 2047) * 2 * HALF - HALF), onshore);
+  const side = paintSection("side", 512, 544, (col) => Math.hypot(HALF, (col / 511) * PIT), onshore);
+  const front = paintSection("front", 1024, 544, (col) => Math.hypot((col / 1023) * 2 * HALF - HALF, PIT), onshore);
+  const unknown = unknownTexture();
+  const jobs = [face.step, side.step, front.step, unknown.step];
+  const paint: PaintJob = (deadline) => {
+    while (jobs.length) {
+      if (!jobs[0](deadline)) return false;
+      jobs.shift();
+    }
+    return true;
+  };
 
   const faceTex = texture(face.rock);
   const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, emissiveMap: faceTex, emissive: new THREE.Color("#ffffff"), emissiveIntensity: 0, roughness: 0.92, metalness: 0 });
@@ -468,7 +539,7 @@ export function buildEarth(env: Env): Earth {
   faceMesh.position.set(0, top - H / 2, 0);
   group.add(faceMesh);
 
-  const faceUnknown = new THREE.MeshBasicMaterial({ map: unknownTexture(), transparent: true, opacity: 1, depthWrite: false });
+  const faceUnknown = new THREE.MeshBasicMaterial({ map: unknown.tex, transparent: true, opacity: 1, depthWrite: false });
   const unk = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF, H), faceUnknown);
   unk.position.set(0, top - H / 2, 0.15);
   unk.renderOrder = 2;
@@ -661,7 +732,7 @@ export function buildEarth(env: Env): Earth {
   ruler.visible = false;
   group.add(ruler);
 
-  return { group, patch, ground, seabed, faceUnknown, fluids, walls, rock, water, horizons, closure, coning, labels, trees, road, ruler };
+  return { group, patch, ground, seabed, faceUnknown, fluids, walls, rock, water, horizons, closure, coning, labels, trees, road, ruler, paint };
 }
 
 function buildTrees() {

@@ -49,7 +49,7 @@ export function RigScene({
     let started = false;
     let scene: import("./showcase").Showcase | null = null;
     const pointer = { x: 0, y: 0 };
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const small = window.matchMedia("(max-width: 767px), (pointer: coarse)").matches;
     const themeNight = () => {
       const n = nightRef.current;
@@ -63,8 +63,25 @@ export function RigScene({
     };
     window.addEventListener("pointermove", onPointer, { passive: true });
 
+    // A machine that can't keep a looping scene moving gets a still frame instead, so the page
+    // around it stays smooth: after the scene is ready, ~4 s of frames are timed, and below
+    // 20 fps the loop stops drawing. Theme changes and resizes still redraw it.
+    let still = false;
+    let redrawOnce = false;
+    let redrawUntil = 0;
+    let probeT = 0;
+    let probeN = 0;
+    // Resizing clears the canvas: draw it again.
+    const resizeObs = new ResizeObserver(() => {
+      redrawOnce = true;
+    });
+    resizeObs.observe(el);
+
     const themeObs = new MutationObserver(() => {
-      if (scene) scene.night = themeNight();
+      if (!scene) return;
+      scene.night = themeNight();
+      // The light fades to the new theme over a second or two.
+      redrawUntil = performance.now() + 2500;
     });
     themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
@@ -77,8 +94,22 @@ export function RigScene({
       const dt = Math.max(0, (now - last) / 1000);
       last = now;
       if (!scene || !near || document.hidden) return;
-      scene.update(dt, { path: path ? path.current : null, px: pointer.x, py: pointer.y, still });
-      if (++frames === 3) setReady(true);
+      if (still) {
+        if (!redrawOnce && now > redrawUntil) return;
+        redrawOnce = false;
+      }
+      scene.update(dt, { path: path ? path.current : null, px: pointer.x, py: pointer.y, still: reduced || still });
+      if (scene.ready && ++frames === 3) setReady(true);
+      if (!path && frames > 3 && !still && dt < 0.5 && probeT < 4) {
+        probeT += dt;
+        probeN++;
+        if (probeT >= 4 && probeN / probeT < 20) {
+          // Settle on the opening shot of the rig: a moment of frames lets the x-ray fade out.
+          still = true;
+          scene.hold();
+          redrawUntil = now + 1500;
+        }
+      }
       sinceTel += dt;
       const tel = telemetryRef.current;
       if (tel && sinceTel > 0.2) {
@@ -92,6 +123,8 @@ export function RigScene({
       started = true;
       try {
         const { Showcase } = await import("./showcase");
+        // Building the scene is heavy: let the page finish hydrating and answer input first.
+        await new Promise<void>((r) => (window.requestIdleCallback ? window.requestIdleCallback(() => r(), { timeout: 1500 }) : setTimeout(r, 200)));
         if (disposed) return;
         scene = new Showcase(el, { env, night: themeNight(), quality: small ? "low" : quality });
         last = performance.now();
@@ -115,6 +148,7 @@ export function RigScene({
       disposed = true;
       cancelAnimationFrame(raf);
       io.disconnect();
+      resizeObs.disconnect();
       themeObs.disconnect();
       window.removeEventListener("pointermove", onPointer);
       scene?.dispose();

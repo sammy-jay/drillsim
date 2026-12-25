@@ -44,6 +44,8 @@ export class Post {
     this.composer.addPass(new RenderPass(scene, camera));
     this.ao = new SoftOcclusion(scene, camera, w, h);
     this.ao.blendIntensity = 1;
+    // Fixed here so the shader built ahead of time is the one used (changing it rebuilds the shader).
+    this.ao.updateGtaoMaterial({ samples: 12 });
     this.composer.addPass(this.ao);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.1, 0.35, 1);
     this.composer.addPass(this.bloom);
@@ -51,13 +53,77 @@ export class Post {
     this.setSize(w, h);
   }
 
-  /** Build the shaders of everything in the scene, shown or not, in the background. */
-  warm() {
-    // Shaders depend on the target they draw into, so prepare them for the composer's buffer.
-    const before = this.renderer.getRenderTarget();
-    this.renderer.setRenderTarget(this.composer.readBuffer);
-    void this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
-    this.renderer.setRenderTarget(before);
+  private disposed = false;
+  private frames = 0;
+  private warmRest: (() => void) | null = null;
+
+  /**
+   * Builds the shaders the scene needs without blocking the page: a few objects per task, with
+   * the GPU compiling in parallel. Resolves once what is on show (and the effect passes) can
+   * draw. Hidden things compile after the first frames are up, a batch at a time, so the GPU
+   * queue stays short for drawing and showing them later doesn't stall a frame.
+   */
+  async warm() {
+    const nextTask = () => new Promise<void>((r) => setTimeout(r, 0));
+    // The material and the kind of draw decide the shader: one object of each is enough.
+    const keyOf = (o: THREE.Object3D) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!m) return null;
+      const f = o as THREE.Object3D & { isMesh?: boolean; isPoints?: boolean; isLine?: boolean; isSprite?: boolean; isInstancedMesh?: boolean };
+      if (!(f.isMesh || f.isPoints || f.isLine || f.isSprite)) return null;
+      return (Array.isArray(m) ? m.map((x) => x.id).join(",") : m.id) + (f.isInstancedMesh ? "i" : "");
+    };
+    const seen = new Set<string>();
+    const pick = (shownOnly: boolean) => {
+      const out: THREE.Object3D[] = [];
+      const visit = (o: THREE.Object3D) => {
+        const k = keyOf(o);
+        if (k === null || seen.has(k)) return;
+        seen.add(k);
+        out.push(o);
+      };
+      if (shownOnly) this.scene.traverseVisible(visit);
+      else this.scene.traverse(visit);
+      return out;
+    };
+    const compile = (objects: THREE.Object3D[]) => {
+      // A stand-in parent: the objects stay where they are in the scene.
+      const batch = new THREE.Group();
+      batch.children = objects;
+      // Shaders depend on the target they draw into, so prepare them for the composer's buffer.
+      const before = this.renderer.getRenderTarget();
+      this.renderer.setRenderTarget(this.composer.readBuffer);
+      try {
+        return this.renderer.compileAsync(batch, this.camera, this.scene).catch(() => {});
+      } finally {
+        this.renderer.setRenderTarget(before);
+      }
+    };
+    const batches = (objects: THREE.Object3D[]) => {
+      const out: THREE.Object3D[][] = [];
+      for (let i = 0; i < objects.length; i += 12) out.push(objects.slice(i, i + 12));
+      return out;
+    };
+
+    // What is on show, all queued at once.
+    const shown = pick(true);
+    const pending: Promise<unknown>[] = [];
+    for (const b of batches(shown)) {
+      await nextTask();
+      if (this.disposed) return;
+      pending.push(compile(b));
+    }
+    await Promise.all(pending);
+
+    this.warmRest = () => {
+      void (async () => {
+        for (const b of batches(pick(false))) {
+          await nextTask();
+          if (this.disposed) return;
+          await compile(b);
+        }
+      })();
+    };
   }
 
   setSize(w: number, h: number) {
@@ -83,9 +149,14 @@ export class Post {
     this.bloom.strength = THREE.MathUtils.lerp(0.04, 0.2, o.night);
     this.bloom.threshold = THREE.MathUtils.lerp(2.2, 1, o.night);
     this.composer.render(dt);
+    if (++this.frames === 30 && this.warmRest) {
+      this.warmRest();
+      this.warmRest = null;
+    }
   }
 
   dispose() {
+    this.disposed = true;
     this.ao.dispose();
     this.bloom.dispose();
     this.composer.dispose();

@@ -380,19 +380,29 @@ input[type="range"].slider:focus-visible::-webkit-slider-thumb {
   right: -60%;
   bottom: -2%;
   height: 62%;
-  background-image:
-    linear-gradient(var(--grid-floor) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-floor) 1px, transparent 1px);
-  background-size: 64px 64px;
+  overflow: hidden;
   transform: perspective(620px) rotateX(64deg);
   transform-origin: 50% 100%;
   mask-image: linear-gradient(to top, #000 10%, transparent 80%);
   -webkit-mask-image: linear-gradient(to top, #000 10%, transparent 80%);
+}
+/* The grid drifts by moving a layer one cell taller than the floor: a transform animation runs on
+   the compositor, where animating background-position would repaint the whole tilted, masked
+   floor every frame. */
+.grid-floor::before {
+  content: "";
+  position: absolute;
+  inset: -64px 0 0;
+  background-image:
+    linear-gradient(var(--grid-floor) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-floor) 1px, transparent 1px);
+  background-size: 64px 64px;
+  will-change: transform;
   animation: grid-drift 18s linear infinite;
 }
 @keyframes grid-drift {
   to {
-    background-position: 0 64px;
+    transform: translateY(64px);
   }
 }
 @keyframes float-y {
@@ -416,7 +426,7 @@ input[type="range"].slider:focus-visible::-webkit-slider-thumb {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .grid-floor,
+  .grid-floor::before,
   .float-y {
     animation: none;
   }
