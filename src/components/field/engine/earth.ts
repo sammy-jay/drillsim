@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { FORMATIONS, FOLD_SIGMA, RESERVOIR, foldAmp, horizonDepth, type Env } from "@/lib/field/model";
 import { FT_U } from "@/lib/field/wells";
 import { groundMaterial, scatter } from "./ground";
-import { label, rng } from "./kit";
+import { MID, label, rng } from "./kit";
 
 /*
  * The ground (or seabed) and a cutaway "pit" in front of the well. The back wall of the
@@ -144,7 +144,7 @@ function noiseTable() {
  * Paints a vertical section. `rAt(col)` gives the horizontal distance from the crest for
  * each pixel column. Returns the rock canvas and a transparent fluids canvas.
  */
-function paintSection(W: number, H: number, rAt: (col: number) => number) {
+function paintSection(W: number, H: number, rAt: (col: number) => number, onshore: boolean) {
   const rock = document.createElement("canvas");
   rock.width = W;
   rock.height = H;
@@ -156,6 +156,11 @@ function paintSection(W: number, H: number, rAt: (col: number) => number) {
   const img = rctx.createImageData(W, H);
   const fimg = fctx.createImageData(W, H);
   const cols = FORMATIONS.map((f) => rgb(f.color));
+  // Lithology weights per pixel (clay, shale, sand, lime) for the close-up shader. Rows bottom-up.
+  const lith = new Uint8Array(W * H * 4);
+  const LCH: Record<string, number> = { clay: 0, shale: 1, sand: 2, lime: 3 };
+  const soil = rgb(onshore ? "#3e2b1d" : "#4d5446");
+  const ochre = rgb(onshore ? "#b9773e" : "#7a7a62");
   const tops = new Float32Array(FORMATIONS.length);
   const T = noiseTable();
   const n = (x: number, y: number) => T[((y | 0) & (NT - 1)) * NT + ((x | 0) & (NT - 1))];
@@ -202,16 +207,37 @@ function paintSection(W: number, H: number, rAt: (col: number) => number) {
         warm = Math.max(0, blot - 0.55) * 0.8;
       }
       const edge = k > 0 && u < 26 ? 0.8 + (u / 26) * 0.2 : 1;
-      v *= edge * (0.97 + hash(x * 0.37, y * 0.91) * 0.06);
+      // Compaction: rock darkens and tightens with depth.
+      v *= edge * (0.97 + hash(x * 0.37, y * 0.91) * 0.06) * (1 - 0.17 * (d / BOTTOM_FT));
       let [cr, cg, cb] = cols[k];
       if (k > 0 && u < ftPx) {
-        // Blend the first pixel of a layer with the one above: no stair steps along the contact.
+        // Blend the first pixel of a layer with the one above, and ink the contact.
         const w = u / ftPx;
         const [pr, pg, pb] = cols[k - 1];
         cr = cr * w + pr * (1 - w);
         cg = cg * w + pg * (1 - w);
         cb = cb * w + pb * (1 - w);
+        v *= 0.58 + 0.2 * w;
+      } else if (k > 0 && u < ftPx * 2.2) v *= 0.9;
+      if (k === 0) {
+        // Topsoil with roots over a weathered, oxidised zone.
+        const wob = (nb(xf * 0.02, 3) - 0.5) * 22;
+        const ts = 34 + wob;
+        if (d < ts) {
+          const root = n(xf * 0.3, d * 0.9) > 0.72 ? 0.75 : 1;
+          const t = d / ts;
+          [cr, cg, cb] = [soil[0] * (1 - t * 0.4) + cr * t * 0.4, soil[1] * (1 - t * 0.4) + cg * t * 0.4, soil[2] * (1 - t * 0.4) + cb * t * 0.4];
+          v = (0.85 + blot * 0.3) * root;
+        } else if (d < 190 + wob * 2) {
+          const t = THREE.MathUtils.smoothstep(d, ts, 190 + wob * 2);
+          const a = (1 - t) * 0.55;
+          cr = cr * (1 - a) + ochre[0] * a;
+          cg = cg * (1 - a) + ochre[1] * a;
+          cb = cb * (1 - a) + ochre[2] * a;
+        }
       }
+      const li = ((H - 1 - y) * W + x) * 4;
+      lith[li + LCH[f.lith]] = 255;
       img.data[i] = cr * v * (1 + warm * 0.25);
       img.data[i + 1] = cg * v * (1 - warm * 0.1);
       img.data[i + 2] = cb * v * (1 - warm * 0.35);
@@ -232,7 +258,10 @@ function paintSection(W: number, H: number, rAt: (col: number) => number) {
   }
   rctx.putImageData(img, 0, 0);
   fctx.putImageData(fimg, 0, 0);
-  return { rock, fluids: fl };
+  const lt = new THREE.DataTexture(lith, W, H, THREE.RGBAFormat);
+  lt.magFilter = lt.minFilter = THREE.LinearFilter;
+  lt.needsUpdate = true;
+  return { rock, fluids: fl, lith: lt };
 }
 
 function texture(c: HTMLCanvasElement) {
@@ -265,13 +294,19 @@ function unknownTexture() {
   return texture(c);
 }
 
-/** Fine bedding and grain on the section face, so the rock stays sharp close to the bit. */
-function rockDetail(m: THREE.MeshStandardMaterial, w: number, h: number) {
+/**
+ * Close-up rock texture on the section, drawn per lithology so the camera can get right up
+ * to the bit: sand grains and cross-beds, shale laminae, limestone joints, stylolites and
+ * fossils, clay mottling and gravel.
+ */
+function rockDetail(m: THREE.MeshStandardMaterial, w: number, h: number, lith: THREE.Texture) {
   m.onBeforeCompile = (s) => {
+    s.uniforms.uLith = { value: lith };
     s.fragmentShader = s.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
+uniform sampler2D uLith;
 float rHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float rNoise(vec2 p){
   vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -284,12 +319,36 @@ float rNoise(vec2 p){
 {
   vec2 q = vMapUv * vec2(${w.toFixed(1)}, ${h.toFixed(1)});
   float px = length(fwidth(q));
-  float bed = rNoise(vec2(q.x * 0.05, q.y * 2.2)) * 0.6 + rNoise(vec2(q.x * 0.16, q.y * 6.5)) * 0.4;
-  float grain = rNoise(q * 9.0) * 0.6 + rNoise(q * 23.0) * 0.4;
-  float pebble = smoothstep(0.7, 0.86, rNoise(q * vec2(2.6, 4.2))) * 0.16;
-  float near = 1.0 - smoothstep(0.1, 0.6, px);
+  float near = 1.0 - smoothstep(0.025, 0.11, px);
   float mid = 1.0 - smoothstep(0.4, 2.4, px);
-  diffuseColor.rgb *= 1.0 + (bed - 0.5) * 0.5 * mid + ((grain - 0.5) * 0.5 - pebble) * near;
+  vec4 L = texture2D(uLith, vMapUv);
+  L /= max(dot(L, vec4(1.0)), 0.001);
+  float bed = rNoise(vec2(q.x * 0.05, q.y * 2.2)) * 0.6 + rNoise(vec2(q.x * 0.16, q.y * 6.5)) * 0.4;
+  // Shale: wavy laminae and fissile partings.
+  float warp = rNoise(q * vec2(0.5, 1.1));
+  float lam = 0.5 + 0.5 * sin(q.y * 34.0 + warp * 7.0);
+  lam = mix(lam, rNoise(vec2(q.x * 0.7, q.y * 55.0)), 0.45);
+  float shale = (lam - 0.5) * 0.36 - smoothstep(0.93, 0.99, rNoise(vec2(q.x * 0.25, q.y * 20.0))) * 0.28;
+  // Sand: two sizes of grain and inclined cross-bed sets.
+  float sand = (rNoise(q * 8.0) - 0.5) * 0.34 + (rNoise(q * 17.0 + 7.0) - 0.5) * 0.24;
+  float cb = abs(fract(q.y * 2.1 + q.x * 0.75 + rNoise(q * 0.45) * 1.3) - 0.5);
+  sand -= (1.0 - smoothstep(0.0, 0.045, cb)) * 0.13;
+  sand += smoothstep(0.88, 0.96, rNoise(q * 9.0 + 3.0)) * 0.24 - smoothstep(0.9, 0.97, rNoise(q * 11.0 + 9.0)) * 0.18;
+  // Limestone: vertical joints, wavy stylolites, shell fragments.
+  float jc = floor(q.x * 0.42);
+  float jx = abs(fract(q.x * 0.42 + (rNoise(vec2(q.y * 0.9, jc)) - 0.5) * 0.08) - 0.5);
+  float joint = (1.0 - smoothstep(0.0, 0.018, jx)) * step(0.5, rNoise(vec2(jc, floor(q.y * 0.9))));
+  float sy = q.y * 1.3 + (rNoise(vec2(q.x * 7.0, q.y)) - 0.5) * 0.16;
+  float styl = 1.0 - smoothstep(0.0, 0.03, abs(fract(sy) - 0.5));
+  float fn = rNoise(q * 4.5);
+  float fos = smoothstep(0.84, 0.88, fn) - smoothstep(0.9, 0.93, fn) * 0.9;
+  float lime = -joint * 0.38 - styl * 0.24 + fos * 0.3 + (rNoise(q * 12.0) - 0.5) * 0.1;
+  // Clay: mottling with scattered gravel.
+  float mott = rNoise(q * 2.2) * 0.6 + rNoise(q * 5.3) * 0.4;
+  float pn = rNoise(q * vec2(5.2, 7.4));
+  float clay = (mott - 0.5) * 0.4 - smoothstep(0.8, 0.86, pn) * 0.24 + smoothstep(0.86, 0.9, pn) * 0.14;
+  float detail = dot(L, vec4(clay, shale, sand, lime));
+  diffuseColor.rgb *= 1.0 + (bed - 0.5) * 0.42 * mid + detail * near + (rNoise(q * 3.0) - 0.5) * 0.1 * mid;
 }`,
       );
   };
@@ -317,7 +376,20 @@ export type Earth = {
   labels: THREE.Object3D[];
   trees: THREE.Object3D | null;
   road: THREE.Mesh | null;
+  /** Depth scale on the cutaway, shown with x-ray. */
+  ruler: THREE.Group;
 };
+
+/** Formation at a point on (or behind) the cutaway, or null above the ground. */
+export function formationAtPoint(env: Env, p: THREE.Vector3) {
+  const d = (seabedY(env) - p.y) / DS;
+  // Only the rock exposed in the cutaway, not the ground around it.
+  if (d < 25 || Math.abs(p.x) > HALF + 1 || p.z < -1 || p.z > PIT + 1) return null;
+  const r = Math.hypot(p.x, p.z);
+  let f = FORMATIONS[0];
+  for (const x of FORMATIONS) if (x.top === 0 || horizonDepth(x.top, r) <= d) f = x;
+  return f;
+}
 
 export function buildEarth(env: Env): Earth {
   const group = new THREE.Group();
@@ -384,13 +456,14 @@ export function buildEarth(env: Env): Earth {
   }
 
   // Cross-section walls.
-  const face = paintSection(2048, 1088, (col) => Math.abs((col / 2047) * 2 * HALF - HALF));
-  const side = paintSection(512, 544, (col) => Math.hypot(HALF, (col / 511) * PIT));
-  const front = paintSection(1024, 544, (col) => Math.hypot((col / 1023) * 2 * HALF - HALF, PIT));
+  const onshore = env === "onshore";
+  const face = paintSection(2048, 1088, (col) => Math.abs((col / 2047) * 2 * HALF - HALF), onshore);
+  const side = paintSection(512, 544, (col) => Math.hypot(HALF, (col / 511) * PIT), onshore);
+  const front = paintSection(1024, 544, (col) => Math.hypot((col / 1023) * 2 * HALF - HALF, PIT), onshore);
 
   const faceTex = texture(face.rock);
   const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, emissiveMap: faceTex, emissive: new THREE.Color("#ffffff"), emissiveIntensity: 0, roughness: 0.92, metalness: 0 });
-  rockDetail(faceMat, 2 * HALF, H);
+  rockDetail(faceMat, 2 * HALF, H, face.lith);
   const faceMesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF, H), faceMat);
   faceMesh.position.set(0, top - H / 2, 0);
   group.add(faceMesh);
@@ -411,6 +484,7 @@ export function buildEarth(env: Env): Earth {
   const sideTex = texture(side.rock);
   for (const sx of [-1, 1]) {
     const m = new THREE.MeshStandardMaterial({ map: sideTex, roughness: 0.95, transparent: true, opacity: 0, side: THREE.DoubleSide });
+    if (sx === 1) rockDetail(m, PIT, H, side.lith);
     const w = new THREE.Mesh(new THREE.PlaneGeometry(PIT, H), m);
     w.rotation.y = sx * -Math.PI / 2;
     w.position.set(sx * HALF, top - H / 2, PIT / 2);
@@ -425,6 +499,7 @@ export function buildEarth(env: Env): Earth {
     group.add(w);
   }
   const frontMat = new THREE.MeshStandardMaterial({ map: texture(front.rock), roughness: 0.95, transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false });
+  rockDetail(frontMat, 2 * HALF, H, front.lith);
   const fw = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF, H), frontMat);
   fw.position.set(0, top - H / 2, PIT);
   walls.push(frontMat);
@@ -462,7 +537,7 @@ export function buildEarth(env: Env): Earth {
   for (const f of FORMATIONS) {
     const mid = (f.top + Math.min(f.base, BOTTOM_FT)) / 2;
     const r = HALF - 70;
-    const l = label(f.name, "geo");
+    const l = label(f.name, "geo", `fm-${f.id}`);
     l.position.set(-r, yAt(env, horizonDepth(mid, r)), 2);
     labels.push(l);
     group.add(l);
@@ -531,7 +606,62 @@ export function buildEarth(env: Env): Earth {
     m.emissiveIntensity = 0;
     rock.push(m);
   }
-  return { group, patch, ground, seabed, faceUnknown, fluids, walls, rock, water, horizons, closure, coning, labels, trees, road };
+  // Turf and root mat along the cut edges, so the section reads as a dug pit.
+  if (onshore) {
+    const turf = new THREE.MeshStandardMaterial({ color: "#5d6b33", roughness: 1 });
+    const dirt = new THREE.MeshStandardMaterial({ color: "#3a2a1c", roughness: 1 });
+    const lip = (len: number, along: "x" | "z", x: number, z: number) => {
+      const g = new THREE.BoxGeometry(along === "x" ? len : 1.4, 0.35, along === "x" ? 1.4 : len, along === "x" ? 160 : 1, 1, along === "z" ? 80 : 1);
+      const pos = g.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        if (pos.getY(i) > 0) pos.setY(i, pos.getY(i) + (fbm((pos.getX(i) + x) * 0.2, (pos.getZ(i) + z) * 0.2) - 0.5) * 0.5);
+      }
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, turf);
+      m.position.set(x, 0.05, z);
+      m.receiveShadow = true;
+      group.add(m);
+      const under = new THREE.Mesh(new THREE.BoxGeometry(along === "x" ? len : 0.3, 1.4, along === "x" ? 0.3 : len), dirt);
+      under.position.set(along === "x" ? x : x + (x < 0 ? 0.55 : -0.55), -0.6, along === "x" ? z + 0.55 : z);
+      group.add(under);
+    };
+    lip(2 * HALF + 1.4, "x", 0, -0.7);
+    lip(PIT, "z", -HALF - 0.7, PIT / 2);
+    lip(PIT, "z", HALF + 0.7, PIT / 2);
+  }
+
+  // Depth ruler on the face: ticks every 500 ft, labels every 1,000 ft.
+  const ruler = new THREE.Group();
+  const rx = HALF - 26;
+  const seg: number[] = [rx, top, 0.5, rx, bottom, 0.5];
+  for (let ft = 0; ft <= BOTTOM_FT; ft += 500) {
+    const y = yAt(env, ft);
+    const len = ft % 1000 === 0 ? 7 : 3.5;
+    seg.push(rx - len, y, 0.5, rx, y, 0.5);
+    if (ft % 1000 === 0) {
+      const l = label(ft === 0 ? (env === "onshore" ? "0 ft · ground level" : "0 ft · mudline") : `${ft.toLocaleString("en-US")} ft`, "geo");
+      (l.element as HTMLElement).style.fontSize = "10px";
+      l.center.set(1, 0.5);
+      l.position.set(rx - 8.5, y, 0.6);
+      l.userData.range = MID * 1.7;
+      l.userData.own = true;
+      ruler.add(l);
+    }
+  }
+  const rg = new THREE.BufferGeometry();
+  rg.setAttribute("position", new THREE.Float32BufferAttribute(seg, 3));
+  const rl = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: "#f2efe4", transparent: true, opacity: 0.75, depthWrite: false }));
+  rl.renderOrder = 5;
+  ruler.add(rl);
+  const tvd = label("TVD", "geo");
+  tvd.position.set(rx, top + 5, 0.6);
+  tvd.userData.range = MID * 1.7;
+  tvd.userData.own = true;
+  ruler.add(tvd);
+  ruler.visible = false;
+  group.add(ruler);
+
+  return { group, patch, ground, seabed, faceUnknown, fluids, walls, rock, water, horizons, closure, coning, labels, trees, road, ruler };
 }
 
 function buildTrees() {

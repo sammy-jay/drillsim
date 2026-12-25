@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { StageId } from "@/lib/field/model";
 import { SLOTS } from "@/lib/field/wells";
-import { B, C, Cy, Flame, Hc, easeOutBack, fresh, hullGeo, label, mat, seg, smooth, triLeg } from "./kit";
+import { B, C, Cy, FAR, Flame, Hc, MID, NEAR, easeOutBack, fresh, hullGeo, label, mat, seg, smooth, tag, triLeg } from "./kit";
+import { FISH_TOOLS, batchMixer, bulkTank, casingTong, cementUnit, centrifuge, cuttingsBin, fishingRack, floatCrates, gasTrap, hopper, hydrocyclones, pallets, tripTank } from "./plant";
 import {
   BLUE,
   Build,
@@ -273,11 +274,16 @@ export function makeLandRig(): Rig {
 
   const bop = bopStack(0);
   pkg.add(bop);
+  tag(bop, "bop", null, 0, 4, 0, { r: 3.4 });
+  for (const z of [-5.2, 5.2]) tag(pkg, "substructure", z > 0 ? "Substructure" : null, 0, 4.6, z, { r: 4.5, range: NEAR * 0.8, ly: 1.2 });
+  tag(pkg, "catwalk", "Catwalk & V-door", 0, 1.6, -17, { r: 2.6, range: NEAR * 0.7, ly: 1 });
+  tag(pkg, "piperack", "Drill pipe", 5.8, 1.6, -22.5, { r: 4, range: NEAR * 0.8, ly: 1 });
+  tag(pkg, "casing", "Casing", -5.6, 1.7, -22.5, { r: 4, range: NEAR * 0.8, ly: 1 });
 
   /* ----- stationary plant ----- */
   const tank = mat("#3f6f8d", { metal: 0.4, rough: 0.5 });
   const mud = mat("#5b4630", { metal: 0.1, rough: 0.25 });
-  [-5, -9.6, -14.2].forEach((z, i) =>
+  const tanks = [-5, -9.6, -14.2].map((z, i) =>
     add(
       make((b) => {
         b.box(tank, 12.5, 0.2, 3.2, 0, 0.15, 0);
@@ -310,30 +316,30 @@ export function makeLandRig(): Rig {
       z,
     ),
   );
-  add(make((b) => {
+  const pumps = add(make((b) => {
     mudPump(b, 0, 0, 0);
     mudPump(b, 0, 0, -4);
     b.pipe(STEEL(), [[-3.6, 2, 1.3], [-5.2, 2, 1.3], [-5.2, 0.4, 1.3], [-5.2, 0.4, 13], [-12, 0.4, 13]], 0.13);
     b.pipe(STEEL(), [[-3.6, 2, -2.7], [-5.2, 2, -2.7], [-5.2, 0.4, 1.3]], 0.13);
     b.person(-5.8, 0, -1, 1.2);
   }), 0.56, 40, 0.3, -20);
-  add(make((b) => chokeManifold(b, 0, 0, 0)), 0.6, 28, 0.3, -11.5);
-  add(make((b) => gasBuster(b, 0, 0, 0)), 0.62, 32.2, 0.3, -14.6);
-  add(make((b) => accumulator(b, 0, 0, 0)), 0.64, -26, 0.3, -8);
-  add(make((b) => {
+  const choke = add(make((b) => chokeManifold(b, 0, 0, 0)), 0.6, 28, 0.3, -11.5);
+  const mgs = add(make((b) => gasBuster(b, 0, 0, 0)), 0.62, 32.2, 0.3, -14.6);
+  const acc = add(make((b) => accumulator(b, 0, 0, 0)), 0.64, -26, 0.3, -8);
+  const power = add(make((b) => {
     for (let i = 0; i < 4; i++) genset(b, 0, 0, -i * 3.6);
     b.at(0.5, 0, 5, 0, () => b.cabin(mat("#d8d9d2", { metal: 0.3 }), 9, 3, 3, 0, 0, 0, { ac: true }));
     // Cable trays toward the rig.
     for (let k = 0; k < 3; k++) b.hcyl(RUBBER(), 0.06, 9, 8.6, 0.12, 3 + k * 0.2, "x", 6);
   }), 0.66, -36, 0.3, -9);
-  add(make((b) => {
+  const fuel = add(make((b) => {
     b.vessel(WHITE(), 1.4, 9, 0, 1.9, 0, "x");
     b.vessel(WHITE(), 1.4, 9, 0, 1.9, -3.8, "x");
     b.box(mat("#6a675f", { metal: 0, rough: 1 }), 13, 0.7, 0.35, 0, 0, 2.4);
     b.box(mat("#6a675f", { metal: 0, rough: 1 }), 13, 0.7, 0.35, 0, 0, -6.4);
     b.pipe(STEEL(), [[5, 1, 0], [6, 1, 0], [6, 0.2, 0], [6, 0.2, 6]], 0.07);
   }), 0.74, -36, 0.3, -28);
-  add(make((b) => {
+  const water = add(make((b) => {
     for (let i = 0; i < 2; i++) {
       b.box(mat("#31586e", { metal: 0.4 }), 11, 3, 2.8, 0, 0.15, -i * 3.4);
       for (let x = -5; x <= 5; x += 1.25) b.box(mat("#31586e", { metal: 0.4 }), 0.12, 3, 2.92, x, 0.15, -i * 3.4);
@@ -341,7 +347,7 @@ export function makeLandRig(): Rig {
     b.ladder(5.8, 0.2, 0, 3, 1);
   }), 0.76, 41, 0.3, -31);
   // Sack barite and chemicals, mud-logging unit, camp.
-  add(make((b) => {
+  const logging = add(make((b) => {
     b.cabin(mat("#2f7a52", { metal: 0.25 }), 8, 2.8, 2.6, 0, 0, 0, { windows: lights.glass, ac: true });
     b.cyl(WHITE(), 0.04, 5, 3.6, 2.8, -0.8, 0.04, 6);
     for (let i = 0; i < 4; i++) {
@@ -350,7 +356,7 @@ export function makeLandRig(): Rig {
     }
     b.person(-4.8, 0, 2, 0.4, mat("#25476f", { metal: 0, rough: 0.8 }), WHITE());
   }), 0.8, 44, 0.3, -41);
-  add(make((b) => {
+  const camp = add(make((b) => {
     for (let i = 0; i < 6; i++) b.cabin(WHITE(), 11, 2.9, 3, -14 + (i % 3) * 13, 0, -Math.floor(i / 3) * 6.5, { windows: lights.glass, ac: true });
     // Pick-ups parked in front of the offices.
     for (let i = 0; i < 4; i++) {
@@ -390,7 +396,78 @@ export function makeLandRig(): Rig {
     });
     lights.lamp(0, 10.6, 0.4, true, g);
     add(g, 0.9, x, 0.3, z);
+    tag(g, "lights", null, 0, 6, 0, { r: 3 });
   }
+
+  /* ----- service equipment: solids control, mixing, logging, cementing, casing, fishing ----- */
+  const cyclones = add(make((b) => hydrocyclones(b, 0, 0, 0)), 0.45, 53, 0.3, -7.3);
+  const fuge = add(make((b) => centrifuge(b, 0, 0, 0)), 0.47, 53, 0.3, -12.8);
+  const bins = add(make((b) => {
+    cuttingsBin(b, 0, 0, 0);
+    cuttingsBin(b, 3, 0, 0);
+    // Discharge chute from the shakers.
+    b.beam(STEEL(), [-0.6, 2.5, -1.2], [0.2, 1.3, -0.4], 0.5);
+  }), 0.48, 38.6, 0.3, -1.6);
+  const mixing = add(make((b) => {
+    hopper(b, 0, 0, 0);
+    pallets(b, 3.6, 0, 1.4, 4);
+    b.pipe(STEEL(), [[-1, 3.7, 0], [-1, 4.4, -2.4], [7, 4.4, -2.4], [7, 7.6, -2.4]], 0.1);
+  }), 0.5, 50, 0.3, -17.6);
+  const bulk = add(make((b) => {
+    bulkTank(b, 0, 0, 0, 6, 1.3);
+    bulkTank(b, 0, 0, -3.6, 6, 1.3);
+    b.box(DARK(), 0.4, 0.2, 5, -1.7, 0, -1.8);
+  }), 0.52, 57, 0.3, -20.6);
+  const trip = add(make((b) => tripTank(b, 0, 0, 0)), 0.54, 31, 0.3, -1.8);
+  const trap = add(make((b) => {
+    gasTrap(b, 0.75, 4.65, 15);
+    b.pipe(mat("#d0d3c8", { metal: 0.2 }), [[0.75, 5, 15], [-0.7, 3.6, 15.8], [-0.7, 0.35, 15.8], [-0.7, 0.35, -19.2], [5.3, 0.35, -19.2], [5.3, 1.4, -19.6]], 0.04, 5);
+  }), 0.81, 34.3, 0, -20);
+  const cementing = add(make((b) => {
+    cementUnit(b, 0, 0, 0);
+    for (const z of [3.6, -0.4, -4.4]) bulkTank(b, -15, 0, z, 7, 1.4, mat("#c9c6bb", { metal: 0.35, rough: 0.5 }));
+    batchMixer(b, -6.5, 0, -5.6);
+    b.person(-3.2, 0, 2.2, 0.8, mat("#b23a2a", { metal: 0, rough: 0.8 }), WHITE());
+  }), 0.86, -30, 0.3, -46);
+  const tong = add(make((b) => casingTong(b, 0, 0, 0)), 0.32, -11, 0.3, -12.5, pkg);
+  const crates = add(make((b) => floatCrates(b, 0, 0, 0)), 0.33, -15, 0.3, -30, pkg);
+  const fishing = add(make((b) => fishingRack(b, 0, 0, 0)), 0.34, 10.5, 0.3, -32, pkg);
+
+  // Pick anchors and clickable labels.
+  tag(tanks[0], "shaker", "Shale shakers", -0.9, 3.6, -0.4, { r: 3.6, range: MID * 0.55, ly: 1.4 });
+  tag(tanks[0], "degasser", "Degasser", 5, 3.6, -0.4, { r: 1.6, ly: 1.2 });
+  tag(tanks[0], "mudtanks", null, 0, 1.4, 0, { r: 6.5 });
+  tag(tanks[1], "mudtanks", "Active mud tanks", 0, 1.4, 0, { r: 6.5, range: MID * 0.55, ly: 2.8 });
+  tag(tanks[2], "agitator", "Agitators", 0.2, 3.1, -0.4, { r: 4.5, ly: 0.9 });
+  tag(pumps, "mudpump", "Mud pumps", 0, 1.6, -2, { r: 5, range: MID * 0.55, ly: 2.4 });
+  tag(choke, "choke", "Choke manifold", 0, 1.2, 0, { r: 3, range: NEAR * 1.3, ly: 1.2 });
+  tag(mgs, "mgs", "Mud-gas separator", 0, 4, 0, { r: 3, range: NEAR * 1.3, ly: 6.6 });
+  tag(acc, "accumulator", "Accumulator", 0, 1, 0, { r: 2.8, range: NEAR * 1.3, ly: 1.4 });
+  tag(power, "gensets", "Generators", 0, 1.8, -5.4, { r: 7.5, range: MID * 0.6, ly: 2.6 });
+  tag(power, "vfd", "VFD house", 0.5, 1.5, 5, { r: 4.6, range: NEAR * 1.3, ly: 2.4 });
+  tag(fuel, "fuel", "Fuel tanks", 0, 1.9, -1.9, { r: 5.5, range: NEAR * 1.5, ly: 2.2 });
+  tag(water, "watertanks", "Water tanks", 0, 1.6, -1.7, { r: 5.5, range: NEAR * 1.5, ly: 2.4 });
+  tag(logging, "mudlog", "Mud-logging unit", 0, 1.4, 0, { r: 4.5, range: MID * 0.6, ly: 3.4, tone: "default" });
+  tag(logging, "chemicals", null, -6.6, 0.7, 0.6, { r: 3.4 });
+  tag(camp, "camp", "Camp & offices", -1, 1.5, -3.2, { r: 15, range: MID, ly: 3 });
+  tag(cyclones, "desander", "Desander & desilter", -0.6, 3.4, 0, { r: 2.6, ly: 1.6 });
+  tag(cyclones, "mudcleaner", null, 0, 1.7, 0, { r: 1.6 });
+  tag(fuge, "centrifuge", "Centrifuge", -0.3, 2.6, 0, { r: 2.4, ly: 1.2 });
+  tag(bins, "cuttings", "Cuttings bins", 1.5, 0.8, 0, { r: 3, ly: 1.4 });
+  tag(mixing, "hopper", "Mixing hopper", -1, 1.6, 0, { r: 2.4, ly: 2.2 });
+  tag(mixing, "chemicals", "Sacked chemicals", 4.3, 0.8, 0.6, { r: 2.2, range: NEAR * 0.6, ly: 0.8 });
+  tag(bulk, "barite", "Bulk barite tanks", 0, 4.5, -1.8, { r: 3.6, ly: 4.4 });
+  tag(trip, "triptank", "Trip tank", -0.3, 2.4, 0, { r: 1.8, ly: 3 });
+  tag(trap, "gastrap", "Gas trap", 0.75, 5, 15, { r: 1.1, range: NEAR * 0.5, ly: 0.7 });
+  tag(trap, "sample", null, -0.7, 0.4, 0, { r: 1.2 });
+  tag(cementing, "cementunit", "Cementing unit", 0, 1.6, 0, { r: 5, range: MID * 0.5, ly: 2.4 });
+  tag(cementing, "silos", "Cement silos", -15, 4.5, -0.4, { r: 4.5, range: MID * 0.5, ly: 5 });
+  tag(cementing, "batchmixer", "Batch mixer", -6.5, 1.2, -5.6, { r: 2.8, ly: 1.4 });
+  tag(tong, "casingtong", "Casing tong & HPU", 1, 1, 0, { r: 2.8, ly: 1.4 });
+  tag(crates, "centralizer", "Centralizers & floats", 2.3, 0.8, -0.8, { r: 3.4, ly: 1.4 });
+  tag(crates, "float", null, 5.5, 0.5, -1.6, { r: 1 });
+  tag(fishing, "fishing", "Fishing tools", 0, 1.2, -1.6, { r: 4.6, range: NEAR, ly: 1.4, tone: "default" });
+  for (const t of FISH_TOOLS) tag(fishing, t.id, t.name, t.x, 1, 0.4, { r: 0.6, range: 34, ly: 0.7 });
 
   // Flow line to the shakers and high-pressure mud line to the standpipe: they stretch as the rig walks.
   const flowline = new Link(0.22, STEEL());
@@ -409,6 +486,8 @@ export function makeLandRig(): Rig {
   flame.lean.set(0.5, 0, 0.15);
   pitG.add(flame.object);
   add(pitG, 0.92, 48, 0.3, -62);
+  tag(pitG, "flarepit", null, 0, 1, 0, { r: 7 });
+  for (const x of SLOTS) tag(root, "cellar", null, x, -1.2, 0, { r: 3 });
 
   const trucks = [makeTruck("flat"), makeTruck("box", C.yellow), makeTruck("flat", C.blue)];
   for (const t of trucks) {
@@ -416,13 +495,15 @@ export function makeLandRig(): Rig {
     world.add(t);
   }
 
-  const lRig = label("2,000 hp walking rig", "accent");
-  const lBop = label("BOP stack", "default");
-  const lMud = label("Shakers, mud tanks & pumps", "default");
-  lMud.position.set(41, 7, -9);
-  const lPit = label("Burn pit", "default");
+  const lRig = label("2,000 hp walking rig", "accent", "landrig");
+  const lBop = label("BOP stack", "default", "bop");
+  const lMud = label("Mud system & solids control", "default", "mudtanks");
+  lMud.position.set(44, 9, -10);
+  lMud.userData.range = FAR;
+  lMud.userData.inner = MID * 0.5;
+  const lPit = label("Burn pit", "default", "flarepit");
   lPit.position.set(48, 4, -62);
-  const lCellar = label("Four-slot cellar", "default");
+  const lCellar = label("Four-slot cellar", "default", "cellar");
   lCellar.position.set(SLOTS[3] + 4, 1.5, 3);
   for (const l of [lRig, lBop, lMud, lPit, lCellar]) {
     root.add(l);
@@ -622,6 +703,8 @@ export function makeJackup(): Rig {
     g.add(can);
     g.position.set(x, 0, z);
     root.add(g);
+    for (let y = 20; y < 172; y += 28) tag(g, "legs", y === 132 && x < 0 ? "Leg & spud can" : null, 0, y, 0, { r: 14, range: MID * 0.7 });
+    tag(g, "legs", null, 0, 0, 0, { r: 8 });
     return g;
   });
 
@@ -703,11 +786,33 @@ export function makeJackup(): Rig {
   const towLine = new THREE.Mesh(new THREE.BoxGeometry(1, 0.12, 0.12), mat("#dddddd"));
   world.add(tug, towLine);
 
-  const lRig = label("Jack-up rig", "accent");
+  const lRig = label("Jack-up rig", "accent", "jackup");
   lRig.position.set(0, 86, -40);
+  tag(hullG, "hull", null, 0, H * 0.5, -45, { r: 16 });
+  tag(hullG, "gensets", "Engine room", -8, H + 3, -52, { r: 9, range: MID * 0.6, ly: 4.5 });
+  tag(hullG, "mudmodule", "Mud module", 12, H + 2, -47, { r: 7, range: MID * 0.6, ly: 5 });
+  tag(hullG, "mudpump", null, 14, H + 5.5, -46, { r: 4 });
+  tag(hullG, "piperack", "Pipe deck", -23, H + 1, -38, { r: 7, range: NEAR * 1.3, ly: 1.6 });
+  tag(hullG, "chemicals", null, 25, H + 1.3, -38.4, { r: 6 });
+  tag(hullG, "lifeboat", "Lifeboats", 22, H + 1.5, -62, { r: 4, range: NEAR * 1.2, ly: 2 });
+  tag(hullG, "lifeboat", null, -24, H + 1.5, -56, { r: 4 });
+  tag(lq, "quarters", "Living quarters", 0, 6, 0, { r: 12, range: MID * 0.6, ly: 1 });
+  tag(lq, "helideck", "Helideck", 0, 17.4, 1.3, { r: 9, range: MID * 0.6, ly: 1 });
+  cr.forEach((c, i) => tag(c.group, "cranes", i ? null : "Crane", 0, 5, 0, { r: 5, range: NEAR * 1.3, ly: 4 }));
+  tag(cant, "cantilever", "Cantilever", 0, H + 3.8, -26, { r: 9, range: NEAR * 1.3, ly: 1.6 });
+  tag(cant, "shaker", "Shale shakers", 0, H + 6.6, -20, { r: 4, range: NEAR * 0.8, ly: 1.2 });
+  tag(cant, "mgs", "Mud-gas separator", 7, H + 8, -18, { r: 2.6, range: NEAR * 0.8, ly: 4.6 });
+  tag(cant, "choke", "Choke manifold", 4.5, H + 6.3, -12.4, { r: 2.6, range: NEAR * 0.7, ly: 1.2 });
+  tag(cant, "casing", "Casing", 0, H + 6, -29, { r: 5, range: NEAR * 0.7, ly: 1 });
+  tag(cant, "mudlog", "Mud-logging unit", -4.6, H + 6.6, -14, { r: 3.4, range: NEAR * 0.8, ly: 2.2 });
+  tag(bop, "bop", "BOP stack", 0, 4, 0, { r: 3, range: NEAR * 0.6, ly: 3 });
+  tag(bop, "diverter", null, 0, 7.5, 0, { r: 1.5 });
+  tag(boomFlare, "boomflare", "Burner boom", 20, 1, 0, { r: 11, range: MID * 0.6, ly: 2 });
+  tag(conductor, "conductor", null, 0, -0.5, 0, { r: 3 });
   root.add(lRig);
   labels.push(lRig);
-  const lCond = label('30" conductor', "default");
+  const lCond = label('30" conductor', "default", "conductor");
+  lCond.userData.r = 10;
   world.add(lCond);
   labels.push(lCond);
 
@@ -876,11 +981,13 @@ export function makeSemisub(): Rig {
   world.add(couplings);
   const bop = subseaBop();
   world.add(bop);
-  const lBop = label("Subsea BOP", "default");
+  const lBop = label("Subsea BOP", "default", "subseabop");
+  lBop.userData.r = 7;
   lBop.position.set(6, 8, 4);
   bop.add(lBop);
   labels.push(lBop);
-  const lRiser = label("Marine riser", "default");
+  const lRiser = label("Marine riser", "default", "riser");
+  lRiser.userData.r = 30;
   world.add(lRiser);
   labels.push(lRiser);
 
@@ -907,13 +1014,36 @@ export function makeSemisub(): Rig {
     const anchor = Cy(0.5, 6, mat(C.darkSteel), anchors[i].x, 0, anchors[i].z);
     anchor.userData.anchor = true;
     world.add(anchor);
+    tag(anchor, "moorings", null, 0, 3, 0, { r: 8 });
+    tag(root, "moorings", i === 0 ? "Mooring lines" : null, fair[i].x, fair[i].y, fair[i].z, { r: 5, range: MID * 0.6, ly: 3 });
   }
 
   const tugs = [makeTug(), makeTug()];
   world.add(...tugs);
 
-  const lRig = label("Semi-submersible", "accent");
+  const lRig = label("Semi-submersible", "accent", "semisub");
   lRig.position.set(0, floorLocal + 66, 0);
+  for (const sx of [-1, 1]) {
+    tag(root, "pontoons", sx > 0 ? "Pontoons & columns" : null, sx * 32, 4.5, 0, { r: 22, range: MID * 0.7, ly: 0 });
+    for (const sz of [-1, 1]) tag(root, "pontoons", null, sx * 32, 22, sz * 36, { r: 10 });
+  }
+  tag(root, "riser", "Riser deck", 26.5, deckTop + 1.4, 20, { r: 9, range: NEAR * 1.3, ly: 1.4 });
+  tag(root, "piperack", "Pipe deck", 30, deckTop + 1, -22, { r: 9, range: NEAR * 1.3, ly: 1.6 });
+  tag(root, "gensets", "Engine house", 20, deckTop + 3, -39, { r: 11, range: MID * 0.6, ly: 4 });
+  tag(root, "mudmodule", "Mud module", -27, deckTop + 2.5, -18, { r: 9, range: MID * 0.6, ly: 10 });
+  tag(root, "shaker", "Shale shakers", -28.4, deckTop + 6.5, -21, { r: 4.5, range: NEAR, ly: 1.2 });
+  tag(root, "mudpump", null, -26, deckTop + 6.5, -17, { r: 4 });
+  tag(root, "mgs", "Mud-gas separator", -17, deckTop + 4, -24, { r: 3, range: NEAR, ly: 6.6 });
+  tag(root, "choke", "Choke manifold", -24, deckTop + 1.2, -8, { r: 3, range: NEAR, ly: 1.2 });
+  tag(root, "accumulator", "Accumulator", -30, deckTop + 1, -8, { r: 3, range: NEAR, ly: 1.4 });
+  tag(root, "lifeboat", "Lifeboats", -28, deckTop + 1.5, 45, { r: 7, range: NEAR * 1.2, ly: 2 });
+  tag(root, "lifeboat", null, 30, deckTop + 1.5, -45.5, { r: 4 });
+  tag(root, "chemicals", null, 17.5, deckTop + 1.3, 39, { r: 7 });
+  tag(lq, "quarters", "Living quarters", 0, 7, 0, { r: 15, range: MID * 0.6, ly: 1 });
+  tag(lq, "helideck", "Helideck", 0, 20.4, 1.6, { r: 10, range: MID * 0.6, ly: 1 });
+  cr.forEach((c, i) => tag(c.group, "cranes", i ? null : "Crane", 0, 5, 0, { r: 5, range: NEAR * 1.3, ly: 4 }));
+  tag(boomFlare, "boomflare", "Burner boom", 18, 0, 0, { r: 12, range: MID * 0.6, ly: 2 });
+  tag(bop, "subseabop", null, 0, 6, 0, { r: 6 });
   root.add(lRig);
   labels.push(lRig);
 
@@ -1081,10 +1211,10 @@ export function makeSeismic(offshore: boolean): Seismic {
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     const phones = new THREE.Points(geo, new THREE.PointsMaterial({ color: "#7df9ff", size: 1.6, transparent: true, opacity: 0.9 }));
     group.add(phones);
-    const l = label("Vibroseis trucks", "accent");
+    const l = label("Vibroseis trucks", "accent", "vibroseis");
     group.add(l);
     labels.push(l);
-    const lg = label("Geophone lines", "default");
+    const lg = label("Geophone lines", "default", "geophones");
     lg.position.set(-200, 4, -250);
     group.add(lg);
     labels.push(lg);
@@ -1121,7 +1251,7 @@ export function makeSeismic(offshore: boolean): Seismic {
   }
   const bubbles = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.7 }));
   group.add(bubbles);
-  const l = label("Seismic vessel · air guns & streamers", "accent");
+  const l = label("Seismic vessel · air guns & streamers", "accent", "seisvessel");
   group.add(l);
   labels.push(l);
   return {

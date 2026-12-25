@@ -393,7 +393,9 @@ export class DrillPackage {
     lights.lamp(-W / 2 + 0.6, 4.6, D / 2 - 0.6, true, this.floor);
 
     // Pick anchors and labels for the guide.
-    tag(this.tower, "mast", mast ? "Mast" : "Derrick", 0, H * 0.62, zc, { r: 6, range: MID, ly: 0 });
+    tag(this.tower, "mast", null, 0, H * 0.25, zc, { r: 6 });
+    tag(this.tower, "mast", null, 0, H * 0.5, zc, { r: 6 });
+    tag(this.tower, "mast", mast ? "Mast" : "Derrick", 0, H * 0.78, zc, { r: 6, range: MID });
     tag(this.tower, "crown", "Crown block", 0, H + 1.4, 0, { r: 3.2, range: MID * 0.7, ly: 1.6 });
     tag(this.tower, "monkeyboard", "Racking board", mw + 0.4, my + 0.3, mz + 0.6, { r: 3.4, ly: 1.2 });
     tag(this.tower, "standpipe", "Standpipe", spx, spTop * 0.55, rz, { r: 1.8, range: NEAR * 0.7 });

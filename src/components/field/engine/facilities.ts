@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { Env } from "@/lib/field/model";
 import { SLOTS } from "@/lib/field/wells";
-import { C, Flame, Stream, easeOutBack, fresh, halo, hullGeo, label, mat, seg, smooth } from "./kit";
+import { C, Flame, MID, NEAR, Stream, easeOutBack, fresh, halo, hullGeo, label, mat, seg, smooth, tag } from "./kit";
+import { chemSkid, firewater, lact, testSeparator } from "./plant";
 import { BLUE, Build, CHROME, DARK, GRATE, ORANGE, RED, RUBBER, STEEL, WHITE, YELLOW, crane, genset, helideck, lifeboat, windowWall } from "./parts";
 import { makeTruck } from "./rigs";
 
@@ -182,13 +183,14 @@ function makeROV() {
 }
 
 /** Trees on every slot, created once and shown as the wells are completed. */
-function treeRow(make: (paint: THREE.Material) => THREE.Group, baseY: number, drop: number) {
+function treeRow(make: (paint: THREE.Material) => THREE.Group, baseY: number, drop: number, id = "tree") {
   const group = new THREE.Group();
   const oil = SLOTS.map(() => make(RED()));
   const water = SLOTS.map(() => make(BLUE()));
   for (const g of [...oil, ...water]) {
     g.visible = false;
     group.add(g);
+    tag(g, id, null, 0, 2.5, 0, { r: 3.2 });
   }
   return {
     group,
@@ -219,7 +221,7 @@ export function makeEPF(): Facility {
 
   const row = treeRow(surfaceTree, 0.1, 12);
   group.add(row.group);
-  const lTree = label("Christmas trees", "default");
+  const lTree = label("Christmas trees", "default", "tree");
   lTree.position.set(2.5, 7.6, 0);
   group.add(lTree);
   labels.push(lTree);
@@ -475,17 +477,45 @@ export function makeEPF(): Facility {
     group.add(tr);
   });
 
-  const lEPF = label("Early Production Facility", "accent");
+  // New skids: test separator, chemical injection, custody metering, firewater.
+  put((b) => testSeparator(b, 0, 0, 0), -31, 0.3, 3, 0.14);
+  put((b) => chemSkid(b, 0, 0, 0), -21, 0.3, 4.5, 0.2);
+  put((b) => lact(b, 0, 0, 0), 55, 0.3, -6, 0.64);
+  put((b) => firewater(b, 0, 0, 0), -32, 0.3, 33, 0.7);
+
+  // Pick anchors and labels (site coordinates, parented to the part so they appear with it).
+  const partAt = (x: number, z: number) => parts.find((p) => Math.abs(p.obj.position.x - x) < 0.01 && Math.abs(p.obj.position.z - z) < 0.01)?.obj ?? site;
+  const T = (x: number, z: number, id: string, name: string | null, y: number, r: number, range = NEAR * 1.4, ly = 2, dx = 0, dz = 0) =>
+    tag(partAt(x, z), id, name, dx, y, dz, { r, range, ly });
+  T(-32, 14, "manifold", "Inlet manifold", 1.6, 4.6);
+  T(-12, 14, "separator", null, 3.4, 8);
+  T(6, 14, "heater", null, 4.5, 4);
+  T(6, 4, "scrubber", "Gas scrubber", 3.5, 2.6, NEAR * 1.2, 4.4);
+  T(-14, -4, "skim", "Produced-water tank", 2.5, 4.2, NEAR * 1.3, 3.4);
+  for (const [x, z] of [[28, 18], [44, 18], [28, 2], [44, 2]]) T(x, z, "tanks", null, 5, 7);
+  T(-34, -18, "control", "Control room", 2, 6.5, MID * 0.5, 2.6);
+  T(-18, -20, "gasengines", "Gas engines", 1.8, 5, NEAR * 1.3, 2.4, 0, -2.1);
+  T(-18, -20, "injpumps", "Injection pumps", 1, 3.6, NEAR * 1.1, 1.6, 12, -2.4);
+  T(68, 10, "trucks", "Truck loading bay", 3, 8, MID * 0.5, 4.4);
+  T(75, -32, "flare", null, 15, 6);
+  T(75, -32, "flare", null, 2, 4, 0, 0, 6);
+  T(-31, 3, "testsep", "Test separator", 2.1, 4.5, NEAR * 1.3, 2.6);
+  T(-21, 4.5, "chemskid", "Chemical injection", 1.2, 2.8, NEAR * 1.2, 2.2);
+  T(55, -6, "lact", "LACT meter skid", 1, 3.8, NEAR * 1.2, 2.2);
+  T(-32, 33, "firewater", "Firewater", 3, 6, NEAR * 1.3, 4);
+
+  const lEPF = label("Early Production Facility", "accent", "epf");
   lEPF.position.set(O.x, 30, O.z);
-  const lSep = label("3-phase separator", "default");
+  const lSep = label("3-phase separator", "default", "separator");
   lSep.position.set(O.x - 12, 9, O.z + 14);
-  const lTreat = label("Heater treater", "default");
+  const lTreat = label("Heater treater", "default", "heater");
   lTreat.position.set(O.x + 6, 14, O.z + 14);
-  const lTank = label("Crude storage", "default");
+  const lTank = label("Crude storage", "default", "tanks");
   lTank.position.set(O.x + 36, 14, O.z + 10);
-  const lFlare = label("Flare", "default");
+  const lFlare = label("Flare", "default", "flare");
   lFlare.position.set(O.x + 75, 36, O.z - 32);
-  const lFlow = label("Flowline", "default");
+  const lFlow = label("Flowline", "default", "flowlineprod");
+  lFlow.userData.r = 12;
   lFlow.position.set(60, 4, -40);
   for (const l of [lEPF, lSep, lTreat, lTank, lFlare, lFlow]) {
     group.add(l);
@@ -676,7 +706,7 @@ export function makeOffshoreFacility(env: Env): Facility {
   let wellTop = new THREE.Vector3(0, sea + 6, 0);
   const platform = new THREE.Group();
   let rov: THREE.Group | null = null;
-  const row = treeRow(env === "shallow" ? surfaceTree : subseaTree, env === "shallow" ? 18.7 : sea, env === "shallow" ? 14 : 60);
+  const row = treeRow(env === "shallow" ? surfaceTree : subseaTree, env === "shallow" ? 18.7 : sea, env === "shallow" ? 14 : 60, env === "shallow" ? "tree" : "subseatree");
   if (env === "shallow") {
     // Four-leg jacket carrying a deck wide enough for every slot.
     const b = new Build();
@@ -726,6 +756,9 @@ export function makeOffshoreFacility(env: Env): Facility {
     hd.position.set(cx - 12, 27, -6);
     platform.add(hd);
     platform.add(row.group);
+    tag(platform, "platform", null, cx, 6, 0, { r: 20 });
+    tag(platform, "platform", null, cx, sea * 0.5, 0, { r: 22 });
+    tag(hd, "helideck", "Helideck", 0, 1, 0, { r: 7, range: NEAR * 1.4, ly: 1 });
     group.add(platform);
     wellTop = new THREE.Vector3(2, 18, 0);
   } else {
@@ -738,11 +771,13 @@ export function makeOffshoreFacility(env: Env): Facility {
     for (const x of SLOTS) b.cyl(STEEL(), 0.8, 1, x, sea, 0, 0.8, 20);
     platform.add(b.done());
     group.add(platform, row.group);
+    tag(platform, "subseatree", null, cx, sea + 1.5, 0, { r: 14 });
     rov = makeROV();
     group.add(rov);
+    tag(rov, "rov", "ROV", 0, 1, 0, { r: 3.5, range: NEAR, ly: 2.4 });
     wellTop = new THREE.Vector3(0, sea + 4, 0);
   }
-  const lTree = label(env === "shallow" ? "Wellhead platform" : "Subsea template & trees", "accent");
+  const lTree = label(env === "shallow" ? "Wellhead platform" : "Subsea template & trees", "accent", env === "shallow" ? "platform" : "subseatree");
   lTree.position.copy(wellTop).add(new THREE.Vector3(6, 10, 0));
   group.add(lTree);
   labels.push(lTree);
@@ -768,7 +803,8 @@ export function makeOffshoreFacility(env: Env): Facility {
   crude.color.set("#39e07d");
   crude.color2 = new THREE.Color("#4aa3ff");
   group.add(crude.points);
-  const lFlow = label(env === "deep" ? "Flowline & lazy-wave riser" : "Subsea pipeline & riser", "default");
+  const lFlow = label(env === "deep" ? "Flowline & lazy-wave riser" : "Subsea pipeline & riser", "default", "prodriser");
+  lFlow.userData.r = 30;
   lFlow.position.copy(seabedEnd).add(new THREE.Vector3(0, 10, 0));
   group.add(lFlow);
   labels.push(lFlow);
@@ -776,7 +812,11 @@ export function makeOffshoreFacility(env: Env): Facility {
   const { g: fpso, flame, walls } = makeFPSO();
   fpso.rotation.y = heading;
   group.add(fpso);
-  const lF = label("FPSO · floating production, storage & offloading", "accent");
+  const lF = label("FPSO · floating production, storage & offloading", "accent", "fpso");
+  tag(fpso, "fpso", null, 0, 0, 0, { r: 70 });
+  tag(fpso, "fpso", "Process topsides", -10, 22, 0, { r: 40, range: MID * 1.2, ly: 6 });
+  tag(fpso, "turret", "Turret", 114, 12, 0, { r: 16, range: MID * 1.2, ly: 8 });
+  tag(fpso, "flare", null, -100, 40, 18, { r: 14 });
   lF.position.set(0, 80, 0);
   fpso.add(lF);
   labels.push(lF);
@@ -784,7 +824,8 @@ export function makeOffshoreFacility(env: Env): Facility {
   group.add(shuttle);
   const hawser = new THREE.Mesh(new THREE.BoxGeometry(1, 0.4, 0.4), mat("#e8e3d0"));
   group.add(hawser);
-  const lS = label("Shuttle tanker", "default");
+  const lS = label("Shuttle tanker", "default", "shuttle");
+  tag(shuttle, "shuttle", null, 0, 4, 0, { r: 60 });
   lS.position.set(0, 40, 0);
   shuttle.add(lS);
   labels.push(lS);

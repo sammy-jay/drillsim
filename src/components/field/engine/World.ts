@@ -1,17 +1,17 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
+import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { Sky } from "three/addons/objects/Sky.js";
 import { Water } from "three/addons/objects/Water.js";
 import { ENVS, PLANS, PLAN_LIST, RESERVOIR, openPlans, posAt, progressOf, testRate, wellName, wellTD, type Env, type FieldState, type PlanId, type ViewId } from "@/lib/field/model";
-import { BOTTOM_FT, DS, HALF, PIT, buildEarth, oceanGeometry, seabedY, yAt, type Earth } from "./earth";
+import { BOTTOM_FT, DS, HALF, PIT, buildEarth, formationAtPoint, oceanGeometry, seabedY, yAt, type Earth } from "./earth";
 import { Wavefronts, makeJackup, makeLandRig, makeSeismic, makeSemisub, type Rig, type Seismic } from "./rigs";
 import { makeEPF, makeOffshoreFacility, type Facility } from "./facilities";
 import { makeTraffic, type Traffic } from "./traffic";
 import { LightPool } from "./lights";
 import { Post } from "./post";
 import { IDLE_VIEW, WellVisual, planLine } from "./well";
-import { clamp01, disposeTree, seg, smooth } from "./kit";
+import { clamp01, disposeTree, openEquip, seg, selectionRing, smooth } from "./kit";
 import { jarBlow, stringOps } from "@/lib/field/ops";
 
 export type CameraId = ViewId | "bit";
@@ -193,6 +193,17 @@ export class World {
   private slow = 0;
   /** When set, the camera holds this shot and ignores presets and orbiting. */
   shot: Shot | null = null;
+  /** Labels that fade in by camera distance. */
+  private lod: CSS2DObject[] = [];
+  private ring = selectionRing();
+  private sel: { id: string; obj: THREE.Object3D; r: number } | null = null;
+  /** Anchors that follow the string downhole: bit, BHA and casing shoes. */
+  private bitTag = new THREE.Object3D();
+  private bhaTag = new THREE.Object3D();
+  private shoeTags = [0, 1, 2].map(() => new THREE.Object3D());
+  private pickPoint = new THREE.Object3D();
+  private press: { x: number; y: number; t: number } | null = null;
+  private unlisten: () => void = () => {};
   opts: WorldOptions = { xray: null, night: false, labels: true, weather: "clear", cinematic: false, preview: null, quality: "auto" };
 
   constructor(container: HTMLElement, env: Env) {
@@ -302,6 +313,149 @@ export class World {
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(container);
     this.applySky(0);
+
+    // Equipment picking: anchors that move with the string, the selection ring, distance-faded labels.
+    this.bitTag.userData = { equip: "bit", r: 5 };
+    this.bhaTag.userData = { equip: "bha", r: 6 };
+    for (const t of this.shoeTags) t.userData = { equip: "casing", r: 4 };
+    this.scene.add(this.bitTag, this.bhaTag, ...this.shoeTags, this.pickPoint, this.ring);
+    this.scene.traverse((o) => {
+      if (o instanceof CSS2DObject && o.userData.range) this.lod.push(o);
+    });
+    const el = this.renderer.domElement;
+    const down = (e: PointerEvent) => {
+      this.press = e.button === 0 && e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+    };
+    const up = (e: PointerEvent) => {
+      const p = this.press;
+      this.press = null;
+      if (!p || this.opts.interactive === false) return;
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6 || performance.now() - p.t > 450) return;
+      const id = this.pick(e.clientX, e.clientY);
+      if (id) openEquip(id);
+    };
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointerup", up);
+    this.unlisten = () => {
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointerup", up);
+    };
+  }
+
+  /* ---------------------------- equipment picking ---------------------------- */
+
+  private static shown(o: THREE.Object3D | null) {
+    for (let x = o; x; x = x.parent) if (!x.visible) return false;
+    return true;
+  }
+
+  private anchors(withLabels = false) {
+    const out: THREE.Object3D[] = [];
+    this.scene.traverse((o) => {
+      if (!o.userData.equip) return;
+      if (o.userData.r === undefined && !withLabels) return;
+      if (World.shown(o)) out.push(o);
+    });
+    return out;
+  }
+
+  /** Equipment id under a screen point: the nearest anchor to what the ray hits, or the rock there. */
+  pick(clientX: number, clientY: number): string | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    const hits = ray.intersectObject(this.scene, true).filter((h) => {
+      const o = h.object as THREE.Mesh;
+      if (!(o.isMesh || (o as unknown as THREE.InstancedMesh).isInstancedMesh) || o === this.sky) return false;
+      const m = o.material as THREE.Material | THREE.Material[];
+      const op = Array.isArray(m) ? 1 : (m as THREE.Material & { opacity?: number }).opacity ?? 1;
+      return op > 0.05 && World.shown(o);
+    });
+    if (!hits.length) return null;
+    const list = this.anchors();
+    const w = new THREE.Vector3();
+    for (const h of hits.slice(0, 4)) {
+      let best: THREE.Object3D | null = null;
+      let score = 1;
+      for (const a of list) {
+        const d = a.getWorldPosition(w).distanceTo(h.point) / a.userData.r;
+        if (d < score) {
+          score = d;
+          best = a;
+        }
+      }
+      if (best) {
+        this.select(best.userData.equip, best);
+        return best.userData.equip;
+      }
+      // Rock on the cutaway.
+      let earth = false;
+      for (let x: THREE.Object3D | null = h.object; x; x = x.parent) if (x === this.earth.group) earth = true;
+      if (earth) {
+        const f = formationAtPoint(this.env, h.point);
+        if (f) {
+          this.pickPoint.position.copy(h.point);
+          this.pickPoint.userData = { equip: `fm-${f.id}`, r: 5 };
+          this.select(`fm-${f.id}`, this.pickPoint);
+          return `fm-${f.id}`;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Where an item is in the scene now, if it is there and visible. */
+  private find(id: string) {
+    const all = this.anchors(true).filter((o) => o.userData.equip === id);
+    // Prefer pick anchors that carry a label, then any anchor, then a label.
+    return all.find((o) => o.userData.r !== undefined && o.children.some((c) => c instanceof CSS2DObject)) ?? all.find((o) => o.userData.r !== undefined) ?? all[0] ?? null;
+  }
+
+  private formationPoint(id: string) {
+    const l = this.earth.labels.find((x) => x.userData.equip === id);
+    return l ? l.position.clone() : null;
+  }
+
+  /** Mark an item with the pulsing ring (null clears it). */
+  select(id: string | null, obj?: THREE.Object3D) {
+    if (!id) {
+      this.sel = null;
+      return;
+    }
+    let o = obj ?? this.find(id);
+    if (!o && id.startsWith("fm-")) {
+      const p = this.formationPoint(id);
+      if (p) {
+        this.pickPoint.position.copy(p).setX(p.x + 60);
+        this.pickPoint.userData = { equip: id, r: 8 };
+        o = this.pickPoint;
+      }
+    }
+    this.sel = o ? { id, obj: o, r: o.userData.r ?? 5 } : null;
+  }
+
+  /** Fly to an item and mark it. Returns false if it is not in the scene right now. */
+  focusEquip(id: string) {
+    this.select(id);
+    if (!this.sel) return false;
+    const p = this.sel.obj.getWorldPosition(new THREE.Vector3());
+    const r = this.sel.r;
+    const dist = id.startsWith("fm-") ? 120 : THREE.MathUtils.clamp(r * 4.2, 12, 280);
+    let to: THREE.Vector3;
+    if (p.y < seabedY(this.env) - 3) {
+      // Underground: look at the cutaway from the front with x-ray on.
+      this.mode = "section";
+      to = new THREE.Vector3(p.x + dist * 0.3, p.y + dist * 0.15, Math.max(p.z, 0) + dist);
+    } else {
+      this.mode = "rig";
+      const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+      if (dir.y < 0.3) dir.setY(0.3).normalize();
+      to = p.clone().addScaledVector(dir, dist);
+    }
+    this.follow = null;
+    this.tween = { from: this.camera.position.clone(), to, tFrom: this.controls.target.clone(), tTo: p, t: 0, dur: 1.5 };
+    return true;
   }
 
   get stats() {
@@ -731,6 +885,20 @@ export class World {
       l!.visible = on;
     }
 
+    // Anchors that follow the string and the casing shoes.
+    const bitAt = posAt(d, bitDepth);
+    this.bitTag.position.set(bitAt.x, yAt(env, bitAt.tvd), 0);
+    const bhaAt = posAt(d, Math.max(0, bitDepth - 300));
+    this.bhaTag.position.set(bhaAt.x, yAt(env, bhaAt.tvd), 0);
+    this.bitTag.visible = this.bhaTag.visible = Boolean(stringIn) && s.stage !== "survey";
+    const shoes = PLANS[d.plan].shoes;
+    this.shoeTags.forEach((t, i) => {
+      const at = posAt(d, shoes[i]);
+      t.position.set(at.x, yAt(env, at.tvd), 0);
+      t.visible = d.casingSet > i;
+    });
+    this.earth.ruler.visible = xk > 0.35 && s.started && this.opts.labels;
+
     // Water coning toward the perforations late in life.
     const cone = this.earth.coning;
     cone.visible = s.prod.wc > 0.005;
@@ -852,6 +1020,15 @@ export class World {
       shake.set((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, (Math.random() - 0.5) * a);
       this.camera.position.add(shake);
     }
+    // Selection ring: pulses on the chosen item and hides with it.
+    const sel = this.sel;
+    if (sel && !sel.id.startsWith("fm-") && World.shown(sel.obj)) {
+      sel.obj.getWorldPosition(this.ring.position);
+      this.ring.visible = true;
+      this.ring.scale.setScalar(Math.max(1.6, sel.r * 1.5) * (1 + 0.06 * Math.sin(t * 4.5)));
+      this.ring.material.opacity = 0.7 + 0.25 * Math.sin(t * 4.5);
+    } else this.ring.visible = false;
+
     this.scene.updateMatrixWorld();
     this.lights.update(this.controls.target);
     if (!this.warmed) {
@@ -862,11 +1039,35 @@ export class World {
     this.camera.position.sub(shake);
     const showLabels = this.opts.labels && s.started;
     this.labelRenderer.domElement.style.display = showLabels ? "" : "none";
-    if (showLabels) this.labelRenderer.render(this.scene, this.camera);
+    if (showLabels) {
+      // Fade labels by distance before drawing them: plant names from afar, small tools only up close.
+      // Labels out of range are hidden outright, so the label renderer skips them.
+      const cp = this.camera.position;
+      const w = new THREE.Vector3();
+      for (const l of this.lod) {
+        const own = Boolean(l.userData.own);
+        if (!own && !l.visible) continue;
+        const dd = l.getWorldPosition(w).distanceTo(cp);
+        const range = l.userData.range as number;
+        const inner = (l.userData.inner as number | undefined) ?? 0;
+        const k = Math.min(clamp01((range - dd) / (range * 0.18)), inner ? clamp01((dd - inner) / (inner * 0.25)) : 1);
+        if (own) l.visible = k > 0;
+        else if (k <= 0) l.visible = false;
+        if (k > 0) {
+          const op = k > 0.95 ? "" : k.toFixed(1);
+          if (l.userData.op !== op) {
+            l.element.style.opacity = op;
+            l.userData.op = op;
+          }
+        }
+      }
+      this.labelRenderer.render(this.scene, this.camera);
+    }
     this.frameMs = this.frameMs * 0.95 + (performance.now() - t0) * 0.05;
   }
 
   dispose() {
+    this.unlisten();
     this.resizeObs.disconnect();
     this.controls.dispose();
     disposeTree(this.scene);

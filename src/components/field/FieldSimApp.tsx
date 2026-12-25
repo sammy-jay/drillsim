@@ -6,6 +6,7 @@ import {
   Anchor,
   Aperture,
   ArrowRight,
+  BookOpen,
   Camera,
   Check,
   Circle,
@@ -117,6 +118,8 @@ import { HudButton, HudSlider, Tabs, type Act } from "./controls";
 import { GaugeCluster, RecorderChart, WellPath } from "./console";
 import { PadPlanner, PadWells, ProblemPanel, Trainer, problemOf } from "./operations";
 import { Recorder } from "./recorder";
+import { EquipGuide } from "./guide";
+import { EQUIP_EVENT } from "@/lib/field/equipment";
 import { JAR_PERIOD, overbalanceOf, phaseOf, stringOps } from "@/lib/field/ops";
 
 const ENV_ICON: Record<Env, typeof Mountain> = { onshore: Mountain, shallow: Ship, deep: Anchor };
@@ -142,6 +145,7 @@ const SHORTCUTS: [string, string][] = [
   ["1 – 7", "Camera presets"],
   ["X", "X-ray cutaway"],
   ["L", "Labels"],
+  ["E", "Equipment guide (or click any ⓘ label)"],
   ["N", "Night shift"],
   ["W", "Weather: auto → clear → rain → storm"],
   ["C", "Cinematic orbit"],
@@ -1004,6 +1008,8 @@ export function FieldSimApp() {
   const [preview, setPreview] = useState<PlanId | null>(null);
   const [hud, setHud] = useState(true);
   const [help, setHelp] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideId, setGuideId] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [full, setFull] = useState(false);
@@ -1222,6 +1228,34 @@ export function FieldSimApp() {
     setXray(null);
   }, [store, setRawSave]);
 
+  // Clicking a label or a piece of equipment in the scene opens its page in the guide.
+  useEffect(() => {
+    const onEquip = (e: Event) => {
+      const id = (e as CustomEvent<{ id: string }>).detail?.id;
+      if (!id) return;
+      setGuideId(id);
+      setGuideOpen(true);
+      setHud(true);
+    };
+    window.addEventListener(EQUIP_EVENT, onEquip);
+    return () => window.removeEventListener(EQUIP_EVENT, onEquip);
+  }, []);
+  const openGuideItem = useCallback((id: string | null) => {
+    setGuideId(id);
+    worldRef.current?.select(id);
+  }, []);
+  const closeGuide = useCallback(() => {
+    setGuideOpen(false);
+    worldRef.current?.select(null);
+  }, []);
+  const showInWorld = useCallback((id: string) => {
+    const w = worldRef.current;
+    if (!w) return false;
+    const ok = w.focusEquip(id);
+    if (ok) setCam(null);
+    return ok;
+  }, []);
+
   // Keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1231,6 +1265,7 @@ export function FieldSimApp() {
       const st = store.state;
       if (e.key === "Escape") {
         setHelp(false);
+        closeGuide();
         setHud(true);
         setConfirmRestart(false);
         return;
@@ -1246,6 +1281,10 @@ export function FieldSimApp() {
       const k = e.key.toLowerCase();
       if (k === "x") setXray((v) => (v === null ? !(worldRef.current?.cameraMode === "rig" || worldRef.current?.cameraMode === "facility") : !v));
       else if (k === "l") setLabels((v) => !v);
+      else if (k === "e" && st.started) {
+        if (guideOpen) closeGuide();
+        else setGuideOpen(true);
+      }
       else if (k === "n") setNight((v) => !v);
       else if (k === "f") toggleFull();
       else if (k === "w") cycleWeather();
@@ -1258,7 +1297,7 @@ export function FieldSimApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [store, goCam, toggleFull, cycleWeather, cycleQuality, toggleMute, screenshot, audio]);
+  }, [store, goCam, toggleFull, cycleWeather, cycleQuality, toggleMute, screenshot, audio, guideOpen, closeGuide]);
 
   const activeCam = cam && cam.n === s.view.n ? cam.id : s.view.id;
   const autoXray = activeCam !== "rig" && activeCam !== "facility";
@@ -1486,6 +1525,10 @@ export function FieldSimApp() {
               <HudButton active={labels} title="Labels (L)" onClick={() => setLabels((v) => !v)} className="max-sm:hidden">
                 <Tag className="size-3.5" />
               </HudButton>
+              <HudButton active={guideOpen} title="Equipment guide (E)" onClick={() => (guideOpen ? closeGuide() : setGuideOpen(true))}>
+                <BookOpen className="size-3.5" />
+                <span className="hidden xl:inline">Guide</span>
+              </HudButton>
               <HudButton active={night} title="Night shift (N)" onClick={() => setNight((v) => !v)}>
                 {night ? <Moon className="size-3.5" /> : <Sun className="size-3.5" />}
               </HudButton>
@@ -1549,6 +1592,11 @@ export function FieldSimApp() {
         </div>
       )}
 
+      {showHud && guideOpen && (
+        <div className="pointer-events-none absolute inset-x-2 top-14 bottom-16 z-20 flex justify-end sm:right-3 sm:left-auto">
+          <EquipGuide env={env} id={guideId} onId={openGuideItem} onClose={closeGuide} onShow={showInWorld} />
+        </div>
+      )}
       {help && <Help onClose={() => setHelp(false)} />}
       {s.prod.ended && hud && <Summary s={s} onRestart={restart} best={records[env]} />}
     </div>

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import { EQUIP_EVENT } from "@/lib/field/equipment";
 
 /* Small toolkit for building the scene out of primitives. 1 unit ≈ 1 m at the surface. */
 
@@ -217,8 +218,6 @@ export function hullGeo(len: number, beam: number, depth: number, bow = 0.18) {
 /* Labels                                                              */
 /* ------------------------------------------------------------------ */
 
-/** Window event fired when an equipment label or anchor is clicked: detail = { id }. */
-export const EQUIP_EVENT = "field-equip";
 
 export function openEquip(id: string) {
   window.dispatchEvent(new CustomEvent(EQUIP_EVENT, { detail: { id } }));
@@ -296,6 +295,7 @@ export function tag(parent: THREE.Object3D, id: string, name: string | null, x: 
     const l = label(name, o.tone ?? "tool", id);
     l.position.y = o.ly ?? 0;
     l.userData.range = o.range ?? NEAR;
+    l.userData.own = true;
     a.add(l);
   }
   parent.add(a);
@@ -307,19 +307,28 @@ export function selectionRing() {
   const c = document.createElement("canvas");
   c.width = c.height = 128;
   const ctx = c.getContext("2d")!;
-  const g = ctx.createRadialGradient(64, 64, 34, 64, 64, 62);
-  g.addColorStop(0, "rgba(255,170,110,0)");
-  g.addColorStop(0.55, "rgba(255,150,80,0.95)");
-  g.addColorStop(0.7, "rgba(255,210,170,1)");
-  g.addColorStop(1, "rgba(255,150,80,0)");
-  ctx.fillStyle = g;
+  ctx.strokeStyle = "rgba(255,170,110,0.35)";
+  ctx.lineWidth = 10;
   ctx.beginPath();
-  ctx.arc(64, 64, 63, 0, Math.PI * 2);
-  ctx.arc(64, 64, 34, 0, Math.PI * 2, true);
-  ctx.fill();
+  ctx.arc(64, 64, 52, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255,200,160,1)";
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(64, 64, 52, 0, Math.PI * 2);
+  ctx.stroke();
+  // Four corner ticks, like a viewfinder.
+  ctx.lineWidth = 4;
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2 + Math.PI / 4;
+    ctx.beginPath();
+    ctx.moveTo(64 + Math.cos(a) * 56, 64 + Math.sin(a) * 56);
+    ctx.lineTo(64 + Math.cos(a) * 63, 64 + Math.sin(a) * 63);
+    ctx.stroke();
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const m = new THREE.SpriteMaterial({ map: t, color: "#ffb27a", transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
   const sp = new THREE.Sprite(m);
   sp.renderOrder = 999;
   sp.visible = false;

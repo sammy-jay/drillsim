@@ -1,5 +1,8 @@
 import { FORMATIONS, RESERVOIR, type Env } from "./model";
 
+/** Window event fired when an equipment label or anchor is clicked in the 3D scene: detail = { id }. */
+export const EQUIP_EVENT = "field-equip";
+
 /**
  * Field equipment encyclopedia. Every item that can be clicked in the 3D scene, plus
  * the tools that only appear downhole or in the guide.
@@ -167,6 +170,46 @@ const LIST: Equip[] = [
     here: "Walks the rig between the four slots when you skid to the next well on the pad.",
     envs: LAND,
     related: ["cellar", "mast", "bop"],
+  },
+
+  {
+    id: "landrig",
+    name: "Land drilling rig",
+    area: "hoisting",
+    summary: "A 2,000 hp AC walking rig: mast, substructure, mud system and power, moved in by truck and rigged up on a gravel pad.",
+    how: [
+      "A land rig arrives as dozens of truck loads and is rigged up in a few days: substructure and floor first, then the mast is pinned and raised, then the mud system, power and BOP are hooked up.",
+      "Pad drilling puts several wells in one cellar. The rig walks from slot to slot on hydraulic feet, so only the mud lines and cables need moving.",
+    ],
+    specs: [["Drawworks", "2,000 hp"], ["Hook load", "about 1,000,000 lbf"], ["Mud pumps", "2 × 1,600 hp"], ["Depth capacity", "about 20,000 ft"]],
+    envs: LAND,
+    related: ["mast", "substructure", "drawworks", "mudpump"],
+  },
+  {
+    id: "jackup",
+    name: "Jack-up rig",
+    area: "offshore",
+    summary: "A self-elevating rig that stands on three legs on the seabed, for water up to about 400 ft deep.",
+    how: [
+      "It is towed to location floating, lowers its legs to the seabed, then jacks its hull out of the water. A stable, fixed platform lets it use a surface BOP like a land rig.",
+      "The cantilevered drill floor slides out over the stern to reach the conductor or a platform's well slots.",
+    ],
+    specs: [["Water depth", "up to about 400 ft"], ["Legs", "3 lattice legs with spud cans"], ["BOP", "surface, on the cantilever"]],
+    envs: JU,
+    related: ["legs", "cantilever", "conductor"],
+  },
+  {
+    id: "semisub",
+    name: "Semi-submersible rig",
+    area: "offshore",
+    summary: "A floating rig on ballasted pontoons and columns, moored over the well, for deep water.",
+    how: [
+      "The rig floats, so the BOP sits on the seabed and a marine riser connects it to the rig. Motion compensators on the hook and riser tensioners cancel the rig's heave.",
+      "It is held on location by eight mooring lines or by dynamic positioning thrusters.",
+    ],
+    specs: [["Water depth", "up to about 10,000 ft"], ["Station keeping", "8-point mooring"], ["BOP", "subsea, 18-3/4 in"]],
+    envs: SS,
+    related: ["pontoons", "moorings", "riser", "subseabop"],
   },
 
   /* ---------------------------- rig floor ---------------------------- */
@@ -933,7 +976,6 @@ const LIST: Equip[] = [
     summary: "Diesel or gas engines driving generators that power the whole rig.",
     how: ["Three to five sets of about 1,500 kW run in parallel on a common bus. The power management system starts and stops engines to match the load. Pumps, top drive and drawworks take the most."],
     specs: [["Units", "4 × about 1,500 kW"], ["Fuel", "about 25 to 40 bbl/day diesel"]],
-    envs: LAND,
     related: ["vfd", "fuel"],
   },
   {
@@ -1229,9 +1271,8 @@ const LIST: Equip[] = [
     id: "flare",
     name: "Production flare",
     area: "production",
-    summary: "The guyed stack that safely burns gas that can't be used, with a knock-out drum at its base.",
+    summary: "The stack or boom that safely burns gas that cannot be used, with a knock-out drum to catch liquid first.",
     how: ["The knock-out drum catches any liquid so burning rain doesn't fall around the stack. Pilots stay lit permanently. Routine flaring is minimised: gas goes to fuel or export where possible."],
-    envs: LAND,
     related: ["scrubber"],
   },
   {
