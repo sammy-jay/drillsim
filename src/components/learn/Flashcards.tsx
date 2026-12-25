@@ -66,7 +66,7 @@ export function Flashcards() {
 
       {!queue ? (
         <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-          <div className="rounded-2xl border border-line bg-panel p-6">
+          <div className="rounded-2xl border border-line bg-panel surface-3d p-6">
             <div className="text-[12.5px] font-medium text-ink-2">Deck</div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {[{ id: "all", title: "All terms" }, ...PATHS.map((p) => ({ id: p.id, title: p.title }))].map((d) => (
@@ -93,7 +93,7 @@ export function Flashcards() {
               </Button>
             </div>
           </div>
-          <div className="rounded-2xl border border-line bg-panel p-5">
+          <div className="rounded-2xl border border-line bg-panel surface-3d p-5">
             <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
               <Layers3 size={15} className="text-accent" /> Deck status
             </div>
@@ -135,7 +135,7 @@ export function Flashcards() {
           <button
             type="button"
             onClick={() => setFlipped((f) => !f)}
-            className="group relative grid min-h-[300px] w-full place-items-center rounded-2xl border border-line bg-panel p-8 text-center shadow-sm transition hover:border-accent-line"
+            className="group relative grid min-h-[300px] w-full place-items-center rounded-2xl border border-line bg-panel surface-3d p-8 text-center shadow-sm transition hover:border-accent-line"
             aria-label={flipped ? "Hide answer" : "Reveal answer"}
           >
             <div>
@@ -158,7 +158,7 @@ export function Flashcards() {
           </div>
         </div>
       ) : (
-        <div className="mt-6 rounded-2xl border border-line bg-panel p-10 text-center">
+        <div className="mt-6 rounded-2xl border border-line bg-panel surface-3d p-10 text-center">
           <Check size={34} className="mx-auto text-good-ink" />
           <div className="mt-3 text-[20px] font-semibold text-ink">Session complete</div>
           <p className="mt-1 text-[14px] text-ink-2">

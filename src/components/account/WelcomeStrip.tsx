@@ -7,7 +7,7 @@ export async function WelcomeStrip() {
   if (!user) return null;
   const first = user.name.split(/\s+/)[0];
   return (
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel px-5 py-3.5">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel surface-3d px-5 py-3.5">
       <p className="text-[14px] text-ink-2">
         <span className="font-semibold text-ink">
           Welcome back, {first}.
@@ -28,5 +28,5 @@ export async function WelcomeStrip() {
 }
 
 export function WelcomeStripSkeleton() {
-  return <div className="mb-5 h-[52px] animate-pulse rounded-xl border border-line bg-panel" aria-hidden />;
+  return <div className="mb-5 h-[52px] animate-pulse rounded-xl border border-line bg-panel surface-3d" aria-hidden />;
 }

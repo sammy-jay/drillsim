@@ -14,7 +14,9 @@ import {
   ShieldCheck,
   UserPlus,
 } from "lucide-react";
-import { WellHero } from "@/components/home/WellHero";
+import { LandingHero } from "@/components/marketing/LandingHero";
+import { RigScene } from "@/components/three/RigScene";
+import { Tilt } from "@/components/ui/Tilt";
 import { NavIcon } from "@/components/shell/NavIcon";
 import { RegionalPricing, RegionalPricingFallback } from "@/components/marketing/RegionalPricing";
 import { NAV, type NavItem } from "@/lib/nav";
@@ -101,10 +103,8 @@ const FAQ = [
   },
 ];
 
-const primary =
-  "inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-5 text-[14px] font-semibold text-accent-ink transition hover:brightness-110";
-const secondary =
-  "inline-flex h-11 items-center gap-2 rounded-lg border border-line bg-panel-2 px-5 text-[14px] font-medium text-ink transition hover:border-line-strong";
+const primary = "btn-3d inline-flex h-11 items-center gap-2 rounded-xl px-5 text-[14px] font-semibold";
+const secondary = "btn-glass inline-flex h-11 items-center gap-2 rounded-xl px-5 text-[14px] font-medium";
 
 function Eyebrow({ children }: { children: ReactNode }) {
   return (
@@ -137,71 +137,19 @@ export default function Landing() {
 
   return (
     <div className="overflow-x-clip">
-      {/* Hero */}
-      <section className="relative">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60%_50%_at_75%_20%,var(--accent-soft),transparent_70%)]"
-        />
-        <div className="mx-auto grid w-full max-w-[1240px] items-center gap-10 px-4 pb-14 pt-12 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:pb-20 lg:pt-16">
-          <div>
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-accent-line bg-accent-soft px-3 py-1 text-[11.5px] font-semibold uppercase tracking-[0.12em] text-accent">
-              <span className="relative flex size-2">
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
-                <span className="relative inline-flex size-2 rounded-full bg-accent" />
-              </span>
-              Drilling engineering, hands on
-            </div>
-            <h1 className="text-[40px] font-semibold leading-[1.04] tracking-tight text-ink sm:text-[58px]">
-              Learn to drill a well <span className="text-accent">by drilling one.</span>
-            </h1>
-            <p className="mt-5 max-w-xl text-[16px] leading-relaxed text-ink-2">
-              Guided courses that take you from the basics to well control, and the simulators to practise every idea:
-              take the brake on a live rig, build a kill sheet, size casing and tune hydraulics, all in your browser.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/register" className={primary}>
-                Start learning free <ArrowRight size={16} />
-              </Link>
-              <Link href="/pricing" className={secondary}>
-                See plans
-              </Link>
-            </div>
-            <p className="mt-4 text-[12.5px] text-ink-3">Free account · No card required · Works on any device</p>
-          </div>
+      <LandingHero />
 
-          <div className="relative">
-            <div className="relative aspect-[4/5] max-h-[560px] w-full overflow-hidden rounded-2xl border border-line bg-panel shadow-[var(--shadow-panel)] sm:aspect-[5/5]">
-              <div className="absolute inset-0 p-4 sm:p-6">
-                <WellHero />
-              </div>
+      {/* Stats */}
+      <section className="relative z-10 mx-auto mt-4 w-full max-w-[1240px] px-4 sm:px-8 md:-mt-10">
+        <dl className="surface-3d grid grid-cols-2 gap-6 rounded-2xl border border-line px-6 py-7 sm:grid-cols-5 sm:px-8">
+          {stats.map(([v, k]) => (
+            <div key={k}>
+              <dt className="sr-only">{k}</dt>
+              <dd className="num bg-gradient-to-b from-ink to-ink-3 bg-clip-text text-[30px] font-semibold leading-none text-transparent">{v}</dd>
+              <dd className="mt-1.5 text-[12.5px] text-ink-3">{k}</dd>
             </div>
-            <div className="absolute -left-3 top-8 hidden rounded-xl border border-line bg-panel/95 px-4 py-3 shadow-lg backdrop-blur sm:block">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-ink-3">Kill mud weight</div>
-              <div className="num mt-0.5 text-[20px] font-semibold text-ink">
-                11.4 <span className="text-[12px] font-medium text-ink-3">ppg</span>
-              </div>
-            </div>
-            <div className="absolute -right-3 bottom-10 hidden rounded-xl border border-line bg-panel/95 px-4 py-3 shadow-lg backdrop-blur sm:block">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-ink-3">ECD at bit</div>
-              <div className="num mt-0.5 text-[20px] font-semibold text-ink">
-                10.82 <span className="text-[12px] font-medium text-ink-3">ppg</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="border-y border-line bg-panel/60">
-          <dl className="mx-auto grid w-full max-w-[1240px] grid-cols-2 gap-6 px-4 py-7 sm:grid-cols-5 sm:px-8">
-            {stats.map(([v, k]) => (
-              <div key={k}>
-                <dt className="sr-only">{k}</dt>
-                <dd className="num text-[28px] font-semibold leading-none text-ink">{v}</dd>
-                <dd className="mt-1.5 text-[12.5px] text-ink-3">{k}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
+          ))}
+        </dl>
       </section>
 
       {/* Features */}
@@ -213,11 +161,11 @@ export default function Landing() {
         />
         <div className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURED.map((m) => (
-            <div key={m.href} className="flex flex-col rounded-xl border border-line bg-panel p-5">
-              <span className="grid size-10 place-items-center rounded-lg border border-line bg-panel-2 text-accent">
-                <NavIcon name={m.icon} size={19} strokeWidth={1.8} />
+            <Tilt key={m.href} className="surface-3d flex flex-col rounded-2xl border border-line p-6">
+              <span className="icon-3d pop size-12">
+                <NavIcon name={m.icon} size={21} strokeWidth={1.8} />
               </span>
-              <h3 className="mt-4 text-[16px] font-semibold tracking-tight text-ink">{m.title}</h3>
+              <h3 className="pop-sm mt-5 text-[16.5px] font-semibold tracking-tight text-ink">{m.title}</h3>
               <p className="mt-1.5 flex-1 text-[13.5px] leading-relaxed text-ink-2">{m.description}</p>
               <div className="mt-4 flex flex-wrap gap-1.5">
                 {m.tags.map((t) => (
@@ -226,12 +174,12 @@ export default function Landing() {
                   </span>
                 ))}
               </div>
-            </div>
+            </Tilt>
           ))}
         </div>
         <div className="mt-6 flex flex-wrap gap-2">
           {MODULES.filter((m) => !m.href.startsWith("/learn") && !FEATURED.includes(m)).map((m) => (
-            <span key={m.href} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] text-ink-2">
+            <span key={m.href} className="surface-3d inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[12.5px] text-ink-2">
               <NavIcon name={m.icon} size={13} strokeWidth={1.8} className="text-ink-3" />
               {m.short}
             </span>
@@ -239,8 +187,51 @@ export default function Landing() {
         </div>
       </section>
 
+      {/* Field Life */}
+      <section id="field-life" className="relative scroll-mt-20 overflow-hidden border-y border-line">
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(50%_60%_at_80%_40%,var(--glow-2),transparent_70%),radial-gradient(40%_50%_at_10%_80%,var(--glow-1),transparent_70%)]" />
+        <div className="relative mx-auto grid w-full max-w-[1240px] items-center gap-12 px-4 py-24 sm:px-8 lg:grid-cols-[0.9fr_1.1fr]">
+          <div>
+            <SectionHead
+              eyebrow="Field Life"
+              title="Run a whole field, from the first shot to first oil"
+              body="Shoot seismic, pick the well, rig up on land, on a jack-up or a semi-sub in deep water, and drill a multi-well pad. Fight kicks, losses, twist-offs and junk in the hole, fish and mill your way out, then complete and produce."
+            />
+            <ul className="mt-8 grid gap-3 sm:grid-cols-2">
+              {[
+                ["Live driller's console", "Weight, torque, pressure and pit gauges that react to every move."],
+                ["Fishing & milling", "Overshots, washover, magnets, junk baskets and sidetracks."],
+                ["Multi-well pads", "Skid the rig and drill several wells from one cellar."],
+                ["Production & economics", "Choke, ESP, water cut, offloads and payback."],
+              ].map(([t, b]) => (
+                <li key={t} className="surface-3d rounded-xl border border-line p-4">
+                  <div className="text-[14px] font-semibold text-ink">{t}</div>
+                  <p className="mt-1 text-[13px] leading-relaxed text-ink-2">{b}</p>
+                </li>
+              ))}
+            </ul>
+            <Link href="/register" className={`${primary} mt-8`}>
+              Start a campaign <ArrowRight size={16} />
+            </Link>
+          </div>
+          <div className="relative [perspective:1600px]">
+            <div className="relative aspect-[4/3] overflow-hidden rounded-3xl border border-line shadow-[var(--shadow-3d-lift)] transition-transform duration-700 lg:[transform:rotateY(-9deg)_rotateX(3deg)] lg:hover:[transform:rotateY(-3deg)_rotateX(1deg)]">
+              <RigScene env="deep" night={{ dark: 0.92, light: 0.35 }} className="absolute inset-0" />
+              <div className="pointer-events-none absolute inset-0 rounded-3xl ring-1 ring-inset ring-white/10" />
+              <div className="glass absolute left-4 top-4 rounded-xl px-3.5 py-2.5">
+                <div className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-ink-3">Deepwater · semi-sub</div>
+                <div className="mt-0.5 text-[13px] font-medium text-ink">4,500 ft of water</div>
+              </div>
+              <div className="glass absolute bottom-4 right-4 flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-[12.5px] font-medium text-ink">
+                <span className="size-2 animate-pulse rounded-full bg-good" /> Drilling ahead · 12-1/4&quot; hole
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Learning */}
-      <section id="learning" className="scroll-mt-20 border-y border-line bg-panel/50">
+      <section id="learning" className="scroll-mt-20 border-b border-line bg-panel/40">
         <div className="mx-auto w-full max-w-[1240px] px-4 py-20 sm:px-8">
           <div className="flex flex-wrap items-end justify-between gap-6">
             <SectionHead
@@ -263,16 +254,16 @@ export default function Landing() {
           </div>
           <ol className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {PATHS.map((p, i) => (
-              <li key={p.id} className="flex flex-col rounded-xl border border-line bg-panel p-5">
+              <Tilt as="li" key={p.id} className="surface-3d flex flex-col rounded-2xl border border-line p-5">
                 <div className="flex items-center justify-between">
-                  <span className="num grid size-7 place-items-center rounded-md bg-panel-3 text-[12px] font-semibold text-ink-2">{i + 1}</span>
+                  <span className="icon-3d pop num size-9 text-[13px] font-semibold">{i + 1}</span>
                   <span className="text-[11.5px] text-ink-3">
                     {p.courses.length} {p.courses.length === 1 ? "course" : "courses"}
                   </span>
                 </div>
                 <h3 className="mt-3 text-[15px] font-semibold leading-snug text-ink">{p.title}</h3>
                 <p className="mt-1 text-[13px] leading-relaxed text-ink-3">{p.tagline}</p>
-              </li>
+              </Tilt>
             ))}
           </ol>
         </div>
@@ -287,11 +278,13 @@ export default function Landing() {
         />
         <div className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {AUDIENCES.map(({ icon: Icon, title, body }) => (
-            <div key={title} className="rounded-xl border border-line bg-panel p-5">
-              <Icon size={20} className="text-accent" strokeWidth={1.8} />
-              <h3 className="mt-3 text-[15px] font-semibold text-ink">{title}</h3>
+            <Tilt key={title} className="surface-3d rounded-2xl border border-line p-5">
+              <span className="icon-3d pop size-10">
+                <Icon size={19} strokeWidth={1.8} />
+              </span>
+              <h3 className="mt-4 text-[15px] font-semibold text-ink">{title}</h3>
               <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{body}</p>
-            </div>
+            </Tilt>
           ))}
         </div>
 
@@ -299,7 +292,7 @@ export default function Landing() {
           {STEPS.map(({ icon: Icon, title, body }, i) => (
             <div key={title} className="relative rounded-xl border border-dashed border-line-strong p-5">
               <div className="flex items-center gap-3">
-                <span className="grid size-9 place-items-center rounded-full bg-accent text-accent-ink">
+                <span className="btn-3d grid size-9 place-items-center rounded-full">
                   <Icon size={17} />
                 </span>
                 <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-3">Step {i + 1}</span>
@@ -312,7 +305,7 @@ export default function Landing() {
       </section>
 
       {/* Pricing */}
-      <section id="pricing" className="scroll-mt-20 border-y border-line bg-panel/50">
+      <section id="pricing" className="scroll-mt-20 border-y border-line bg-panel/40">
         <div className="mx-auto w-full max-w-[1240px] px-4 py-20 sm:px-8">
           <div className="mx-auto mb-10 max-w-2xl text-center">
             <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">Pricing</div>
@@ -334,7 +327,7 @@ export default function Landing() {
           <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">FAQ</div>
           <h2 className="text-[28px] font-semibold tracking-tight text-ink sm:text-[34px]">Questions, answered</h2>
         </div>
-        <div className="mt-10 divide-y divide-line rounded-xl border border-line bg-panel">
+        <div className="surface-3d mt-10 divide-y divide-line rounded-2xl border border-line">
           {FAQ.map((f) => (
             <details key={f.q} className="group px-5 py-4 [&_summary::-webkit-details-marker]:hidden">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[14.5px] font-medium text-ink">
@@ -349,12 +342,15 @@ export default function Landing() {
 
       {/* CTA */}
       <section className="mx-auto w-full max-w-[1240px] px-4 pb-20 sm:px-8">
-        <div className="relative overflow-hidden rounded-2xl border border-accent-line bg-accent-soft px-6 py-12 text-center sm:px-12">
-          <h2 className="text-[26px] font-semibold tracking-tight text-ink sm:text-[32px]">Your first lesson takes ten minutes.</h2>
-          <p className="mx-auto mt-3 max-w-xl text-[15px] text-ink-2">
+        <div className="relative overflow-hidden rounded-3xl border border-accent-line bg-accent-soft px-6 py-14 text-center shadow-[var(--shadow-3d-lift)] sm:px-12">
+          <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl opacity-70">
+            <div className="grid-floor" />
+          </div>
+          <h2 className="relative text-[26px] font-semibold tracking-tight text-ink sm:text-[32px]">Your first lesson takes ten minutes.</h2>
+          <p className="relative mx-auto mt-3 max-w-xl text-[15px] text-ink-2">
             Create a free account and pick up exactly where you left off, on any device.
           </p>
-          <div className="mt-7 flex flex-wrap justify-center gap-3">
+          <div className="relative mt-7 flex flex-wrap justify-center gap-3">
             <Link href="/register" className={primary}>
               Create free account <ArrowRight size={16} />
             </Link>

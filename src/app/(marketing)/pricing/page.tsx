@@ -48,8 +48,10 @@ export default function PricingPage() {
 
       <div className="mx-auto mt-16 grid max-w-[1040px] gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {NOTES.map(({ icon: Icon, title, body }) => (
-          <div key={title} className="rounded-xl border border-line bg-panel p-5">
-            <Icon size={18} className="text-accent" strokeWidth={1.8} />
+          <div key={title} className="rounded-2xl border border-line bg-panel surface-3d p-5">
+            <span className="icon-3d size-10">
+              <Icon size={18} strokeWidth={1.8} />
+            </span>
             <h2 className="mt-3 text-[14.5px] font-semibold text-ink">{title}</h2>
             <p className="mt-1 text-[13px] leading-relaxed text-ink-2">{body}</p>
           </div>

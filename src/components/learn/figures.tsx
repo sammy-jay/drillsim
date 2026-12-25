@@ -486,7 +486,7 @@ const MAP: Record<FigureId, () => React.JSX.Element> = {
 export function Figure({ id, caption }: { id: FigureId; caption: string }) {
   const F = MAP[id];
   return (
-    <figure className="my-6 overflow-hidden rounded-xl border border-line bg-panel">
+    <figure className="my-6 overflow-hidden rounded-xl border border-line bg-panel surface-3d">
       <div className="bg-[color-mix(in_oklab,var(--panel-2)_60%,var(--panel))] p-4 [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:w-full [&_svg]:max-w-[640px]" role="img" aria-label={caption}>
         <F />
       </div>

@@ -3,6 +3,7 @@ import { MobileBar, Sidebar } from "@/components/shell/Sidebar";
 import { SplashScreen } from "@/components/shell/SplashScreen";
 import { AccountMenu, AccountMenuSkeleton } from "@/components/account/AccountMenu";
 import { SyncBridge } from "@/components/account/SyncBridge";
+import { Backdrop } from "@/components/ui/Backdrop";
 
 /*
  * Signed-in app shell. The proxy has already sent visitors without a session to /login;
@@ -19,6 +20,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <SplashScreen />
+      <Backdrop />
       <div className="flex min-h-dvh">
         <Sidebar account={account} />
         <div className="flex min-w-0 flex-1 flex-col">

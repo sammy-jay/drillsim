@@ -30,7 +30,7 @@ export function ExamView({ courseId }: { courseId: string }) {
   return (
     <div className="mx-auto max-w-3xl">
       <Crumbs items={[{ href: "/learn", label: "Learning Center" }, { href: `/learn/${course.id}`, label: course.title }, { label: "Exam" }]} />
-      <div className="rounded-2xl border border-line bg-panel p-6 sm:p-8">
+      <div className="rounded-2xl border border-line bg-panel surface-3d p-6 sm:p-8">
         <div className="flex items-center gap-3">
           <span className="grid size-11 place-items-center rounded-xl bg-accent text-accent-ink">
             <ClipboardCheck size={22} />

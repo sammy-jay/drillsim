@@ -28,7 +28,14 @@ export type WorldOptions = {
   preview: PlanId | null;
   /** auto starts high and steps down if the frame rate drops. */
   quality: "auto" | "high" | "low";
+  /** Fixed time of day, 0 = noon .. 1 = night. Overrides `night` when set. */
+  nightLevel?: number;
+  /** false = no mouse or touch camera controls (the page scrolls through the view). */
+  interactive?: boolean;
 };
+
+/** Camera placement set from outside, e.g. a scripted fly-through. */
+export type Shot = { pos: THREE.Vector3; target: THREE.Vector3 };
 
 type Tween = { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; t: number; dur: number };
 
@@ -184,6 +191,8 @@ export class World {
   private level = 2;
   private autoLevel = 2;
   private slow = 0;
+  /** When set, the camera holds this shot and ignores presets and orbiting. */
+  shot: Shot | null = null;
   opts: WorldOptions = { xray: null, night: false, labels: true, weather: "clear", cinematic: false, preview: null, quality: "auto" };
 
   constructor(container: HTMLElement, env: Env) {
@@ -475,6 +484,11 @@ export class World {
     this.tween = { from: this.camera.position.clone(), to: p, tFrom: this.controls.target.clone(), tTo: t, t: 0, dur: 1.8 };
   }
 
+  /** Camera position and target of a preset view, for scripted shots. */
+  presetOf(id: CameraId, s: FieldState): [THREE.Vector3, THREE.Vector3] {
+    return this.presets(id, s);
+  }
+
   get cameraMode() {
     return this.mode;
   }
@@ -515,7 +529,7 @@ export class World {
 
   update(s: FieldState, realDt: number) {
     const t0 = performance.now();
-    const dt = Math.min(realDt, 0.1);
+    const dt = Math.max(0, Math.min(realDt, 0.1));
     this.t += dt;
     const t = this.t;
     const env = this.env;
@@ -534,9 +548,11 @@ export class World {
     }
 
     // Day / night.
-    const nightTarget = this.opts.night ? 1 : 0;
+    const nightTarget = this.opts.nightLevel ?? (this.opts.night ? 1 : 0);
     if (Math.abs(this.night - nightTarget) > 0.001) {
-      this.night += Math.sign(nightTarget - this.night) * Math.min(Math.abs(nightTarget - this.night), dt * 0.6);
+      // A fixed time of day is there from the first frame; switching day and night fades.
+      const snap = this.opts.nightLevel !== undefined && this.t < 0.25;
+      this.night = snap ? nightTarget : this.night + Math.sign(nightTarget - this.night) * Math.min(Math.abs(nightTarget - this.night), dt * 0.6);
       this.applySky(this.night);
     }
     this.sky.material.uniforms.time.value = t;
@@ -791,9 +807,19 @@ export class World {
         this.follow.add(step);
       }
     }
-    this.controls.autoRotate = (!s.started || this.opts.cinematic) && !this.tween;
-    this.controls.autoRotateSpeed = s.started ? 0.25 : 0.35;
-    this.controls.update();
+    this.controls.enabled = this.opts.interactive !== false;
+    if (this.shot) {
+      this.tween = null;
+      this.follow = null;
+      this.controls.autoRotate = false;
+      this.camera.position.copy(this.shot.pos);
+      this.controls.target.copy(this.shot.target);
+      this.camera.lookAt(this.shot.target);
+    } else {
+      this.controls.autoRotate = (!s.started || this.opts.cinematic) && !this.tween;
+      this.controls.autoRotateSpeed = s.started ? 0.25 : 0.35;
+      this.controls.update();
+    }
     // Keep shadows sharp: the shadow map covers only what the camera is looking at.
     const dist = this.camera.position.distanceTo(this.controls.target);
     const near = THREE.MathUtils.clamp(dist * 0.015, 0.25, 8);

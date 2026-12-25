@@ -53,7 +53,7 @@ export function LessonView({ courseId, slug }: { courseId: string; slug: string 
           <p className="mt-3 max-w-[70ch] text-[17px] leading-relaxed text-ink-2">{lesson.summary}</p>
         </header>
 
-        <div className="mb-8 rounded-xl border border-line bg-panel p-5">
+        <div className="mb-8 rounded-xl border border-line bg-panel surface-3d p-5">
           <div className="mb-2 flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink-3">
             <Target size={14} className="text-accent" /> By the end of this lesson you can
           </div>
@@ -71,7 +71,7 @@ export function LessonView({ courseId, slug }: { courseId: string; slug: string 
           <Blocks blocks={lesson.blocks} />
         </div>
 
-        <section className="mt-10 max-w-[76ch] rounded-xl border border-line bg-panel p-5 sm:p-6">
+        <section className="mt-10 max-w-[76ch] rounded-xl border border-line bg-panel surface-3d p-5 sm:p-6">
           <h2 className="mb-3 flex items-center gap-2 text-[16px] font-semibold text-ink">
             <Sparkles size={16} className="text-accent" /> Key takeaways
           </h2>
@@ -85,7 +85,7 @@ export function LessonView({ courseId, slug }: { courseId: string; slug: string 
           </ul>
         </section>
 
-        <section id="quiz" className="mt-8 max-w-[76ch] scroll-mt-20 rounded-xl border border-line bg-panel p-5 sm:p-6">
+        <section id="quiz" className="mt-8 max-w-[76ch] scroll-mt-20 rounded-xl border border-line bg-panel surface-3d p-5 sm:p-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-[16px] font-semibold text-ink">
               <ListChecks size={17} className="text-accent" /> Lesson quiz
@@ -149,7 +149,7 @@ export function LessonView({ courseId, slug }: { courseId: string; slug: string 
 
       <aside className="hidden xl:block">
         <div className="sticky top-6 flex flex-col gap-4">
-          <div className="rounded-xl border border-line bg-panel p-4">
+          <div className="rounded-xl border border-line bg-panel surface-3d p-4">
             <Link href={`/learn/${course.id}`} className="text-[13.5px] font-semibold text-ink hover:text-accent">
               {course.title}
             </Link>
@@ -187,7 +187,7 @@ export function LessonView({ courseId, slug }: { courseId: string; slug: string 
             </ol>
           </div>
           {course.practice && (
-            <div className="rounded-xl border border-line bg-panel p-4">
+            <div className="rounded-xl border border-line bg-panel surface-3d p-4">
               <div className="mb-2 text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-3">Practise it</div>
               <ul className="flex flex-col gap-1.5">
                 {course.practice.map((p) => (

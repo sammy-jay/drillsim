@@ -3,9 +3,11 @@ import { Suspense, type ReactNode } from "react";
 import { Logo } from "@/components/shell/Logo";
 import { ThemeToggle } from "@/components/shell/ThemeToggle";
 import { HeaderAuth, HeaderAuthGuest } from "@/components/marketing/HeaderAuth";
+import { Backdrop } from "@/components/ui/Backdrop";
 
 const LINKS = [
   { href: "/#features", label: "Features" },
+  { href: "/#field-life", label: "Field Life" },
   { href: "/#learning", label: "Learning" },
   { href: "/pricing", label: "Pricing" },
   { href: "/#faq", label: "FAQ" },
@@ -14,7 +16,8 @@ const LINKS = [
 export default function MarketingLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur">
+      <Backdrop />
+      <header className="sticky top-0 z-40 border-b border-line/60 bg-canvas/55 backdrop-blur-xl">
         <div className="mx-auto flex h-16 w-full max-w-[1240px] items-center gap-6 px-4 sm:px-8">
           <Link href="/" aria-label="DrillSim home" className="shrink-0">
             <Logo />

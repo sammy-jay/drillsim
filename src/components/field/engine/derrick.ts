@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { fresh, halo, mat, rng, smooth } from "./kit";
+import { MID, NEAR, fresh, halo, mat, rng, smooth, tag } from "./kit";
 import { BLUE, Build, CHROME, DARK, GRATE, Hose, ORANGE, RED, RUBBER, STEEL, WHITE, YELLOW } from "./parts";
 
 /* Derrick or mast with its hoisting gear, top drive, racked pipe and the drill floor. */
@@ -391,6 +391,20 @@ export class DrillPackage {
       this.floor.add(g);
     }
     lights.lamp(-W / 2 + 0.6, 4.6, D / 2 - 0.6, true, this.floor);
+
+    // Pick anchors and labels for the guide.
+    tag(this.tower, "mast", mast ? "Mast" : "Derrick", 0, H * 0.62, zc, { r: 6, range: MID, ly: 0 });
+    tag(this.tower, "crown", "Crown block", 0, H + 1.4, 0, { r: 3.2, range: MID * 0.7, ly: 1.6 });
+    tag(this.tower, "monkeyboard", "Racking board", mw + 0.4, my + 0.3, mz + 0.6, { r: 3.4, ly: 1.2 });
+    tag(this.tower, "standpipe", "Standpipe", spx, spTop * 0.55, rz, { r: 1.8, range: NEAR * 0.7 });
+    tag(this.block, "topdrive", "Top drive", 0, 2.4, 0, { r: 2.6, ly: 2.2 });
+    tag(this.floor, "rotary", "Rotary table", 0, 0.4, 0, { r: 1.4, range: NEAR * 0.55, ly: -0.2 });
+    tag(this.floor, "slips", null, 0, 0.7, 0, { r: 0.9 });
+    tag(this.floor, "mousehole", null, 1.5, 0.4, 1.2, { r: 0.8 });
+    tag(this.floor, "tongs", null, -2, 1, 0.4, { r: 1 });
+    tag(this.roughneck, "roughneck", "Iron roughneck", 1.1, 1.2, 0, { r: 1.3, range: NEAR * 0.6, ly: 1.4 });
+    tag(this.floor, "drawworks", "Drawworks", dx, 1.5, dz, { r: 2.4, range: NEAR * 0.8, ly: 1.6 });
+    tag(this.floor, "doghouse", "Driller's cabin", cx, 1.4, cz, { r: 2.4, range: NEAR * 0.8, ly: 2.4 });
   }
 
   /** Height range of the block above the floor. */

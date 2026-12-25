@@ -131,7 +131,7 @@ export function Certificates() {
         })}
       </div>
       {PATHS.every((p) => !pathProgress(state, p.id).complete) && (
-        <div className="mt-6 flex items-center gap-3 rounded-xl border border-line bg-panel px-5 py-4 text-[13.5px] text-ink-2 print:hidden">
+        <div className="mt-6 flex items-center gap-3 rounded-xl border border-line bg-panel surface-3d px-5 py-4 text-[13.5px] text-ink-2 print:hidden">
           <Award size={18} className="text-accent" />
           No certificates yet — start with the Industry Foundations path, it has a single course.
         </div>

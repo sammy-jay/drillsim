@@ -24,16 +24,16 @@ export function Panel({
   return (
     <section
       className={cn(
-        "min-w-0 rounded-xl border border-line bg-panel shadow-[var(--shadow-panel)]",
+        "surface-3d min-w-0 rounded-xl border border-line bg-panel",
         className,
       )}
     >
       {(title || actions) && (
-        <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-3 sm:px-5">
+        <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-line/80 px-4 py-3 sm:px-5">
           <div className="min-w-0">
             {title && (
               <h2 className="flex items-center gap-2 text-[14px] font-semibold tracking-tight text-ink">
-                {icon && <span className="text-ink-3">{icon}</span>}
+                {icon && <span className="icon-3d size-6 rounded-md [&_svg]:size-3.5">{icon}</span>}
                 {title}
               </h2>
             )}

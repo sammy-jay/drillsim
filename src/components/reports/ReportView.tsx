@@ -95,7 +95,7 @@ export function ReportView({ r, guided }: { r: DDR; guided: boolean }) {
   const drillHours = r.time.filter((t) => t.code === "2" && !t.npt).reduce((s, t) => s + Math.max(0, rowHours(t) || 0), 0);
 
   return (
-    <article className="rounded-xl border border-line bg-panel px-5 py-5 shadow-[var(--shadow-panel)] sm:px-7 print:border-0 print:px-0 print:shadow-none">
+    <article className="rounded-xl border border-line bg-panel surface-3d px-5 py-5 shadow-[var(--shadow-panel)] sm:px-7 print:border-0 print:px-0 print:shadow-none">
       {/* title block */}
       <div className="flex flex-wrap items-end justify-between gap-3 border-b-2 border-ink pb-3">
         <div>

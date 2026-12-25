@@ -71,7 +71,7 @@ export function GlossaryView() {
                 {list.map((t) => {
                   const c = getCourse(t.course);
                   return (
-                    <div key={termId(t)} id={termId(t)} className="rounded-xl border border-line bg-panel px-4 py-3">
+                    <div key={termId(t)} id={termId(t)} className="rounded-xl border border-line bg-panel surface-3d px-4 py-3">
                       <dt className="text-[15px] font-semibold text-ink">{t.term}</dt>
                       <dd className="mt-1 text-[13.5px] leading-relaxed text-ink-2">{t.def}</dd>
                       {c && (

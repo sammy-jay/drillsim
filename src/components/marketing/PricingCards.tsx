@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Check, Sparkles } from "lucide-react";
 import { Segmented } from "@/components/ui/fields";
 import { cn } from "@/components/ui/Panel";
+import { Tilt } from "@/components/ui/Tilt";
 import {
   FREE_FEATURES,
   PRO_FEATURES,
@@ -73,7 +74,7 @@ export function PricingCards({
         <IntervalToggle value={interval} onChange={setBillingInterval} currency={currency} />
       </div>
       <div className="mx-auto grid max-w-[880px] gap-4 md:grid-cols-2">
-        <div className="flex flex-col rounded-2xl border border-line bg-panel p-6">
+        <Tilt max={4} className="flex flex-col rounded-2xl border border-line bg-panel surface-3d p-6">
           <h3 className="text-[16px] font-semibold text-ink">Free</h3>
           <p className="mt-1 text-[13px] text-ink-3">Everything you need to start learning and practising.</p>
           <div className="mt-5 flex items-baseline gap-1.5">
@@ -83,12 +84,12 @@ export function PricingCards({
           <div className="mt-6 flex-1">
             <FeatureList items={FREE_FEATURES} />
           </div>
-          <Link href={signedIn ? "/dashboard" : "/register"} className={cn(btn, "mt-7 border border-line bg-panel-2 text-ink hover:border-line-strong")}>
+          <Link href={signedIn ? "/dashboard" : "/register"} className={cn(btn, "btn-glass mt-7")}>
             {signedIn ? "Open dashboard" : "Create a free account"}
           </Link>
-        </div>
+        </Tilt>
 
-        <div className="relative flex flex-col rounded-2xl border border-accent-line bg-panel p-6 shadow-[0_0_0_1px_var(--accent-line),0_20px_60px_-30px_var(--accent)]">
+        <Tilt max={4} className="surface-3d flex flex-col rounded-2xl border border-accent-line bg-panel p-6 [--card-shadow:0_0_0_1px_var(--accent-line),inset_0_1px_0_var(--surface-edge),0_24px_60px_-28px_var(--accent)]">
           <span className="absolute -top-3 left-6 inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-accent-ink">
             <Sparkles size={12} /> Pro
           </span>
@@ -102,14 +103,14 @@ export function PricingCards({
           </div>
           <Link
             href={signedIn ? `/billing?interval=${interval}` : `/register?next=${encodeURIComponent("/billing")}`}
-            className={cn(btn, "mt-7 bg-accent text-accent-ink hover:brightness-110")}
+            className={cn(btn, "btn-3d mt-7")}
           >
             {signedIn ? "Upgrade to Pro" : "Start with a free account"}
           </Link>
           <p className="mt-3 text-center text-[11.5px] text-ink-3">
             Billed in {currency === "NGN" ? "naira" : "US dollars"} through {PROVIDER_LABEL[provider]}. Cancel anytime.
           </p>
-        </div>
+        </Tilt>
       </div>
       {!paywallOn && (
         <p className="mx-auto mt-6 max-w-xl text-center text-[13px] text-ink-3">

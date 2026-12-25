@@ -179,14 +179,14 @@ export function SimulatorApp() {
 
       {/* scenario brief + status strip */}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="rounded-xl border border-line bg-panel px-4 py-3">
+        <div className="rounded-xl border border-line bg-panel surface-3d px-4 py-3">
           <div className="text-[13px] text-ink-2">
             <span className="font-semibold text-ink">{sc.name}. </span>
             {sc.summary} <span className="text-ink-3">{sc.objective}</span>
           </div>
         </div>
         <div className="flex flex-wrap items-stretch gap-2">
-          <div className="flex items-center gap-2 rounded-xl border border-line bg-panel px-3.5">
+          <div className="flex items-center gap-2 rounded-xl border border-line bg-panel surface-3d px-3.5">
             <span
               className={cn("size-2.5 rounded-full", running && !s.ended ? "animate-pulse" : "")}
               style={{ background: mode.level === "info" ? "var(--ink-3)" : `var(--${mode.level})` }}
@@ -535,7 +535,7 @@ export function SimulatorApp() {
 
 function StripStat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-col justify-center rounded-xl border border-line bg-panel px-3.5 py-1.5">
+    <div className="flex flex-col justify-center rounded-xl border border-line bg-panel surface-3d px-3.5 py-1.5">
       <span className="text-[10.5px] uppercase tracking-wider text-ink-3">{label}</span>
       <span className="num text-[14px] font-semibold text-ink">{value}</span>
     </div>
@@ -592,7 +592,7 @@ function EndCard({ s, onRestart }: { s: SimStore["sim"]; onRestart: () => void }
   const footage = s.depth - s.startDepth;
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="end-title">
-      <div className="w-full max-w-md rounded-2xl border border-line bg-panel p-6 shadow-2xl">
+      <div className="w-full max-w-md rounded-2xl border border-line bg-panel surface-3d p-6 shadow-2xl">
         <div className="flex items-center gap-2">
           <StatusIcon status={e.success ? "good" : "critical"} size={20} />
           <h2 id="end-title" className="text-[20px] font-semibold text-ink">

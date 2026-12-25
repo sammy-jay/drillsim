@@ -39,7 +39,7 @@ export function CourseView({ courseId }: { courseId: string }) {
     <div>
       <Crumbs items={[{ href: "/learn", label: "Learning Center" }, { href: `/learn#path-${course.pathId}`, label: course.pathTitle }, { label: course.title }]} />
 
-      <section className="relative overflow-hidden rounded-2xl border border-line bg-panel p-6 sm:p-8">
+      <section className="relative overflow-hidden rounded-2xl border border-line bg-panel surface-3d p-6 sm:p-8">
         <div className="pointer-events-none absolute -right-20 -top-24 size-72 rounded-full bg-accent-soft blur-2xl" />
         <div className="relative flex flex-wrap items-start justify-between gap-6">
           <div className="max-w-3xl">
@@ -87,7 +87,7 @@ export function CourseView({ courseId }: { courseId: string }) {
               const best = state.quiz[id];
               return (
                 <li key={l.slug}>
-                  <Link href={lessonHref(course.id, l.slug)} className="group flex items-start gap-4 rounded-xl border border-line bg-panel p-4 transition hover:border-accent-line">
+                  <Link href={lessonHref(course.id, l.slug)} className="group flex items-start gap-4 rounded-xl border border-line bg-panel surface-3d p-4 transition hover:border-accent-line">
                     <span className={cn("num mt-0.5 grid size-9 shrink-0 place-items-center rounded-full text-[13px] font-semibold", done ? "bg-[var(--good)] text-white" : "bg-panel-3 text-ink-2")}>
                       {done ? <Check size={16} /> : i + 1}
                     </span>
@@ -128,7 +128,7 @@ export function CourseView({ courseId }: { courseId: string }) {
         </section>
 
         <aside className="flex flex-col gap-4">
-          <div className="rounded-xl border border-line bg-panel p-5">
+          <div className="rounded-xl border border-line bg-panel surface-3d p-5">
             <h2 className="mb-3 flex items-center gap-2 text-[14px] font-semibold text-ink">
               <Target size={15} className="text-accent" /> What you will learn
             </h2>
@@ -142,7 +142,7 @@ export function CourseView({ courseId }: { courseId: string }) {
             </ul>
           </div>
           {course.practice && (
-            <div className="rounded-xl border border-line bg-panel p-5">
+            <div className="rounded-xl border border-line bg-panel surface-3d p-5">
               <h2 className="mb-1 text-[14px] font-semibold text-ink">Practise in DrillSim</h2>
               <p className="mb-3 text-[12.5px] text-ink-3">Apply the course with the interactive engineering tools.</p>
               <ul className="flex flex-col gap-1.5">
@@ -157,7 +157,7 @@ export function CourseView({ courseId }: { courseId: string }) {
               </ul>
             </div>
           )}
-          <div className="rounded-xl border border-line bg-panel p-5 text-[12.5px] leading-relaxed text-ink-3">
+          <div className="rounded-xl border border-line bg-panel surface-3d p-5 text-[12.5px] leading-relaxed text-ink-3">
             <CircleDashed size={15} className="mb-1.5 text-ink-3" />
             Complete a lesson by passing its quiz ({Math.round(QUIZ_PASS * 100)}%) or marking it read. Pass every course exam in a path to earn its certificate.
           </div>

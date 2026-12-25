@@ -69,7 +69,9 @@ export function Stat({
     <div
       className={cn(
         "min-w-0 rounded-lg border px-3.5 py-3",
-        emphasis ? "border-accent-line bg-accent-soft" : "border-line bg-panel-2",
+        emphasis
+          ? "border-accent-line bg-accent-soft shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_24px_-14px_var(--accent)]"
+          : "well-3d border-line bg-panel-2",
         className,
       )}
     >

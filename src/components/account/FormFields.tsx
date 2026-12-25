@@ -5,7 +5,7 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
 import { cn } from "@/components/ui/Panel";
 
 const box =
-  "flex items-center rounded-lg border bg-panel-2 transition focus-within:border-accent focus-within:ring-2 focus-within:ring-[var(--focus)]";
+  "well-3d flex items-center rounded-lg border bg-panel-2 transition focus-within:border-accent focus-within:ring-2 focus-within:ring-[var(--focus)]";
 
 export function FieldError({ id, errors }: { id: string; errors?: string[] }) {
   if (!errors?.length) return null;
@@ -113,7 +113,7 @@ export function Select({
         required
         aria-invalid={invalid || undefined}
         className={cn(
-          "h-10 w-full rounded-lg border bg-panel-2 px-3 text-[14px] text-ink outline-none transition focus:border-accent focus:ring-2 focus:ring-[var(--focus)]",
+          "well-3d h-10 w-full rounded-lg border bg-panel-2 px-3 text-[14px] text-ink outline-none transition focus:border-accent focus:ring-2 focus:ring-[var(--focus)]",
           invalid ? "border-critical" : "border-line hover:border-line-strong",
         )}
       >
@@ -150,8 +150,8 @@ export function SubmitButton({
       aria-busy={pending || undefined}
       className={cn(
         "inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-[14px] font-semibold transition disabled:cursor-wait disabled:opacity-70",
-        variant === "primary" && "bg-accent text-accent-ink hover:brightness-110",
-        variant === "secondary" && "border border-line bg-panel-2 text-ink hover:border-line-strong",
+        variant === "primary" && "btn-3d",
+        variant === "secondary" && "btn-glass",
         variant === "danger" && "border border-critical/50 text-critical hover:bg-critical/10",
         className,
       )}

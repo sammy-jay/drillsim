@@ -39,7 +39,7 @@ export function LearnHome() {
     <div className="flex flex-col gap-8">
       {/* ------------ hero ------------ */}
       <section className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <div className="relative overflow-hidden rounded-2xl border border-line bg-panel p-6 sm:p-7">
+        <div className="relative overflow-hidden rounded-2xl border border-line bg-panel surface-3d p-6 sm:p-7">
           <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-accent-soft blur-2xl" />
           <div className="relative">
             <div className="flex items-center gap-2 text-[13px] text-ink-3">
@@ -134,7 +134,7 @@ export function LearnHome() {
               </div>
             </Link>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-line bg-panel p-6 text-center">
+            <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-line bg-panel surface-3d p-6 text-center">
               <Trophy size={32} className="text-accent" />
               <div className="mt-2 text-[18px] font-semibold text-ink">Every lesson complete</div>
               <p className="text-[13.5px] text-ink-2">Pass the remaining course exams to earn all certificates.</p>
@@ -148,7 +148,7 @@ export function LearnHome() {
             ].map(([href, Icon, t, s]) => {
               const I = Icon as typeof BookA;
               return (
-                <Link key={href as string} href={href as string} className="rounded-xl border border-line bg-panel p-3.5 transition hover:border-accent-line">
+                <Link key={href as string} href={href as string} className="rounded-xl border border-line bg-panel surface-3d p-3.5 transition hover:border-accent-line">
                   <I size={18} className="text-accent" />
                   <div className="mt-2 text-[13.5px] font-semibold text-ink">{t as string}</div>
                   <div className="text-[11.5px] text-ink-3">{s as string}</div>
@@ -172,7 +172,7 @@ export function LearnHome() {
             const pp = pathProgress(state, p.id);
             const lessons = p.courses.reduce((s, c) => s + c.lessons.length, 0);
             return (
-              <a key={p.id} href={`#path-${p.id}`} className="group flex flex-col rounded-xl border border-line bg-panel p-4 transition hover:-translate-y-0.5 hover:border-accent-line">
+              <a key={p.id} href={`#path-${p.id}`} className="group flex flex-col rounded-xl border border-line bg-panel surface-3d p-4 transition hover:-translate-y-0.5 hover:border-accent-line">
                 <div className="flex items-start justify-between">
                   <span className="grid size-10 place-items-center rounded-lg bg-panel-2 text-accent ring-1 ring-inset ring-line">
                     <PathIcon icon={p.icon} size={19} />
@@ -248,7 +248,7 @@ export function LearnHome() {
                     const cp = courseProgress(state, c.id);
                     const passed = examPassed(state, c.id);
                     return (
-                      <Link key={c.id} href={`/learn/${c.id}`} className="group flex gap-4 rounded-xl border border-line bg-panel p-4 transition hover:border-accent-line hover:shadow-md">
+                      <Link key={c.id} href={`/learn/${c.id}`} className="group flex gap-4 rounded-xl border border-line bg-panel surface-3d p-4 transition hover:border-accent-line hover:shadow-md">
                         <ProgressRing pct={cp.pct} />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">

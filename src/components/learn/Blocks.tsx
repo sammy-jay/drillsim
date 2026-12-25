@@ -152,7 +152,7 @@ export function Blocks({ blocks }: { blocks: Block[] }) {
             );
           case "terms":
             return (
-              <div key={i} className="my-6 rounded-xl border border-line bg-panel">
+              <div key={i} className="my-6 rounded-xl border border-line bg-panel surface-3d">
                 <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink-3">
                   <BookOpenText size={14} className="text-accent" /> Words to know
                 </div>

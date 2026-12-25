@@ -23,11 +23,13 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
         onClick={onNavigate}
         aria-current={activeHref === "/dashboard" ? "page" : undefined}
         className={`group relative -mb-2 flex items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] transition ${
-          activeHref === "/dashboard" ? "bg-accent-soft font-medium text-ink" : "text-ink-2 hover:bg-panel-2 hover:text-ink"
+          activeHref === "/dashboard" ? "bg-accent-soft font-medium text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_18px_-12px_var(--accent)] ring-1 ring-inset ring-accent-line" : "text-ink-2 hover:bg-panel-2 hover:text-ink"
         }`}
       >
         {activeHref === "/dashboard" && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-accent" />}
-        <LayoutDashboard size={16} strokeWidth={1.8} className={activeHref === "/dashboard" ? "text-accent" : "text-ink-3 group-hover:text-ink-2"} />
+        <span className={activeHref === "/dashboard" ? "icon-3d size-6 rounded-md" : "grid size-6 place-items-center"}>
+          <LayoutDashboard size={15} strokeWidth={1.8} className={activeHref === "/dashboard" ? "text-accent" : "text-ink-3 group-hover:text-ink-2"} />
+        </span>
         Dashboard
       </Link>
       {NAV.map((group) => (
@@ -46,19 +48,21 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
                     aria-current={active ? "page" : undefined}
                     className={`group relative flex items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] transition ${
                       active
-                        ? "bg-accent-soft font-medium text-ink"
+                        ? "bg-accent-soft font-medium text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_18px_-12px_var(--accent)] ring-1 ring-inset ring-accent-line"
                         : "text-ink-2 hover:bg-panel-2 hover:text-ink"
                     }`}
                   >
                     {active && (
                       <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-accent" />
                     )}
-                    <NavIcon
-                      name={item.icon}
-                      size={16}
-                      strokeWidth={1.8}
-                      className={active ? "text-accent" : "text-ink-3 group-hover:text-ink-2"}
-                    />
+                    <span className={active ? "icon-3d size-6 rounded-md" : "grid size-6 place-items-center"}>
+                      <NavIcon
+                        name={item.icon}
+                        size={15}
+                        strokeWidth={1.8}
+                        className={active ? "text-accent" : "text-ink-3 group-hover:text-ink-2"}
+                      />
+                    </span>
                     {item.short}
                   </Link>
                 </li>
@@ -83,7 +87,7 @@ export function Sidebar({ account }: { account?: ReactNode }) {
       <aside
         aria-hidden={collapsed}
         inert={collapsed}
-        className={`sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-line bg-panel/80 backdrop-blur transition-[width,opacity] duration-200 lg:flex ${collapsed ? "w-0 border-r-0 opacity-0" : "w-[248px] border-r opacity-100"}`}
+        className={`sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-line bg-panel/70 shadow-[inset_-1px_0_0_rgba(255,255,255,0.03),12px_0_40px_-30px_rgba(0,0,0,0.6)] backdrop-blur-xl transition-[width,opacity] duration-200 lg:flex ${collapsed ? "w-0 border-r-0 opacity-0" : "w-[248px] border-r opacity-100"}`}
       >
         <div className="flex items-center gap-2 px-4 pb-5 pt-5">
           <Link href="/dashboard" className="min-w-0 flex-1" aria-label="DrillSim dashboard">

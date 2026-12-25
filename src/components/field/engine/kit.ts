@@ -217,19 +217,114 @@ export function hullGeo(len: number, beam: number, depth: number, bow = 0.18) {
 /* Labels                                                              */
 /* ------------------------------------------------------------------ */
 
-export function label(text: string, tone: "default" | "accent" | "geo" | "warn" = "default") {
+/** Window event fired when an equipment label or anchor is clicked: detail = { id }. */
+export const EQUIP_EVENT = "field-equip";
+
+export function openEquip(id: string) {
+  window.dispatchEvent(new CustomEvent(EQUIP_EVENT, { detail: { id } }));
+}
+
+const TONES = {
+  default: "rgba(12,14,18,0.72); color:#f2f1ec; border:1px solid rgba(255,255,255,0.14)",
+  accent: "rgba(255,122,51,0.85); color:#160a03; border:1px solid rgba(255,190,150,0.6)",
+  geo: "rgba(10,12,16,0.55); color:#e9e3d1; border:1px solid rgba(255,255,255,0.10)",
+  warn: "rgba(208,59,59,0.9); color:#fff; border:1px solid rgba(255,180,180,0.6)",
+  tool: "rgba(14,18,24,0.62); color:#e6edf2; border:1px solid rgba(140,200,255,0.22)",
+} as const;
+export type LabelTone = keyof typeof TONES;
+
+/**
+ * Screen-space label. With `equip` it becomes a button that opens that entry of the
+ * equipment guide.
+ */
+export function label(text: string, tone: LabelTone = "default", equip?: string) {
   const div = document.createElement("div");
-  div.textContent = text;
-  const colors = {
-    default: "rgba(12,14,18,0.72); color:#f2f1ec; border:1px solid rgba(255,255,255,0.14)",
-    accent: "rgba(255,122,51,0.85); color:#160a03; border:1px solid rgba(255,190,150,0.6)",
-    geo: "rgba(10,12,16,0.55); color:#e9e3d1; border:1px solid rgba(255,255,255,0.10)",
-    warn: "rgba(208,59,59,0.9); color:#fff; border:1px solid rgba(255,180,180,0.6)",
-  } as const;
-  div.style.cssText = `background:${colors[tone]}; padding:2px 7px; border-radius:6px; font: 600 11px/1.4 var(--font-geist-sans), system-ui, sans-serif; letter-spacing:0.02em; white-space:nowrap; pointer-events:none; backdrop-filter: blur(4px);`;
+  div.style.cssText = `background:${TONES[tone]}; padding:2px 7px; border-radius:6px; font: 600 ${tone === "tool" ? 10.5 : 11}px/1.4 var(--font-geist-sans), system-ui, sans-serif; letter-spacing:0.02em; white-space:nowrap; pointer-events:none; backdrop-filter: blur(4px);`;
+  if (equip) {
+    div.className = "field-equip-label";
+    div.dataset.equip = equip;
+    div.setAttribute("role", "button");
+    div.title = `About ${text}`;
+    div.style.pointerEvents = "auto";
+    div.style.cursor = "pointer";
+    div.style.display = "inline-flex";
+    div.style.alignItems = "center";
+    div.style.gap = "5px";
+    const dot = document.createElement("span");
+    dot.textContent = "i";
+    dot.style.cssText = "display:inline-grid; place-items:center; width:12px; height:12px; border-radius:99px; font: 700 8.5px/1 ui-serif, Georgia, serif; font-style:italic; background:rgba(255,255,255,0.16);";
+    if (tone === "accent") dot.style.background = "rgba(0,0,0,0.18)";
+    div.append(dot, document.createTextNode(text));
+    // Clicks must not reach the orbit controls underneath.
+    div.addEventListener("pointerdown", (e) => e.stopPropagation());
+    div.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openEquip(equip);
+    });
+  } else div.textContent = text;
   const obj = new CSS2DObject(div);
   obj.userData.label = true;
+  if (equip) obj.userData.equip = equip;
   return obj;
+}
+
+/** Label-distance tiers (scene units from the camera). */
+export const NEAR = 95;
+export const MID = 260;
+export const FAR = 700;
+
+export type TagOpts = {
+  /** Pick radius around the anchor, scene units. */
+  r?: number;
+  /** Label shown when the camera is closer than this. */
+  range?: number;
+  /** Label height above the anchor. */
+  ly?: number;
+  tone?: LabelTone;
+};
+
+/**
+ * Invisible anchor for a piece of equipment: clicking the scene near it opens its guide
+ * entry. With `name` it also carries a clickable label that fades in by distance.
+ */
+export function tag(parent: THREE.Object3D, id: string, name: string | null, x: number, y: number, z: number, o: TagOpts = {}) {
+  const a = new THREE.Object3D();
+  a.position.set(x, y, z);
+  a.userData.equip = id;
+  a.userData.r = o.r ?? 4;
+  if (name) {
+    const l = label(name, o.tone ?? "tool", id);
+    l.position.y = o.ly ?? 0;
+    l.userData.range = o.range ?? NEAR;
+    a.add(l);
+  }
+  parent.add(a);
+  return a;
+}
+
+/** Soft ring sprite that marks the selected piece of equipment. */
+export function selectionRing() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d")!;
+  const g = ctx.createRadialGradient(64, 64, 34, 64, 64, 62);
+  g.addColorStop(0, "rgba(255,170,110,0)");
+  g.addColorStop(0.55, "rgba(255,150,80,0.95)");
+  g.addColorStop(0.7, "rgba(255,210,170,1)");
+  g.addColorStop(1, "rgba(255,150,80,0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(64, 64, 63, 0, Math.PI * 2);
+  ctx.arc(64, 64, 34, 0, Math.PI * 2, true);
+  ctx.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const sp = new THREE.Sprite(m);
+  sp.renderOrder = 999;
+  sp.visible = false;
+  sp.userData.noAO = true;
+  return sp;
 }
 
 /* ------------------------------------------------------------------ */

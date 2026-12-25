@@ -54,7 +54,7 @@ export function NumberField({
       </label>
       <div
         className={cn(
-          "flex items-center rounded-lg border bg-panel-2 transition focus-within:border-accent focus-within:ring-2 focus-within:ring-[var(--focus)]",
+          "well-3d flex items-center rounded-lg border bg-panel-2 transition focus-within:border-accent focus-within:ring-2 focus-within:ring-[var(--focus)]",
           invalid ? "border-critical" : "border-line hover:border-line-strong",
         )}
       >
@@ -126,7 +126,7 @@ export function SelectField<T extends string>({
           id={id}
           value={value}
           onChange={(e) => onChange(e.target.value as T)}
-          className="h-9 w-full appearance-none rounded-lg border border-line bg-panel-2 pl-3 pr-8 text-[13.5px] text-ink outline-none transition hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-[var(--focus)]"
+          className="well-3d h-9 w-full appearance-none rounded-lg border border-line bg-panel-2 pl-3 pr-8 text-[13.5px] text-ink outline-none transition hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-[var(--focus)]"
         >
           {options.map((o) => (
             <option key={o.value} value={o.value}>
@@ -220,7 +220,7 @@ export function Segmented<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={cn("inline-flex max-w-full flex-wrap rounded-lg border border-line bg-panel-2 p-0.5", className)}
+      className={cn("well-3d inline-flex max-w-full flex-wrap rounded-lg border border-line bg-panel-2 p-0.5", className)}
     >
       {options.map((o) => {
         const active = o.value === value;
@@ -234,7 +234,7 @@ export function Segmented<T extends string>({
             className={cn(
               "rounded-md font-medium transition focus-visible:outline-2 focus-visible:outline-accent",
               size === "sm" ? "px-2.5 py-1 text-[12px]" : "px-3 py-1.5 text-[13px]",
-              active ? "bg-panel text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink",
+              active ? "surface-3d text-ink ring-1 ring-line" : "text-ink-3 hover:text-ink",
             )}
           >
             {o.label}
@@ -306,8 +306,8 @@ export function Button({
       className={cn(
         "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45",
         size === "sm" ? "h-8 px-3 text-[12.5px]" : "h-9 px-3.5 text-[13px]",
-        variant === "primary" && "bg-accent text-accent-ink hover:brightness-110",
-        variant === "secondary" && "border border-line bg-panel-2 text-ink hover:border-line-strong hover:bg-panel-3",
+        variant === "primary" && "btn-3d",
+        variant === "secondary" && "btn-glass hover:bg-panel-3",
         variant === "ghost" && "text-ink-2 hover:bg-panel-2 hover:text-ink",
         variant === "danger" && "bg-critical text-white hover:brightness-110",
         className,
@@ -359,7 +359,7 @@ export function TextField({
           {label}
         </label>
       )}
-      <div className="flex items-center rounded-lg border border-line bg-panel-2 transition focus-within:border-accent focus-within:ring-2 focus-within:ring-[var(--focus)] hover:border-line-strong">
+      <div className="well-3d flex items-center rounded-lg border border-line bg-panel-2 transition focus-within:border-accent focus-within:ring-2 focus-within:ring-[var(--focus)] hover:border-line-strong">
         <input
           id={id}
           type="text"
@@ -412,7 +412,7 @@ export function TextArea({
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        className="scroll-thin w-full resize-y rounded-lg border border-line bg-panel-2 px-3 py-2 text-[13px] leading-relaxed text-ink outline-none transition placeholder:text-ink-3 hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-[var(--focus)]"
+        className="well-3d scroll-thin w-full resize-y rounded-lg border border-line bg-panel-2 px-3 py-2 text-[13px] leading-relaxed text-ink outline-none transition placeholder:text-ink-3 hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-[var(--focus)]"
       />
       {hint && <p className="mt-1 text-[11.5px] leading-snug text-ink-3">{hint}</p>}
     </div>
