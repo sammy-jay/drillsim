@@ -37,6 +37,8 @@ import {
   Save,
   ScanLine,
   ScrollText,
+  CalendarDays,
+  FolderOpen,
   Ship,
   Settings2,
   Siren,
@@ -88,26 +90,35 @@ import {
   wellName,
   wellTD,
   FieldStore,
+  initialState,
   type Env,
   type EventTag,
   type FieldEvent,
   type FieldState,
   type PlanId,
 } from "@/lib/field/model";
+import { DEFAULT_UI, EMPTY_RAW, FIELD_UI_KEY, type FieldRecord, type FieldUi, type PanelPos } from "@/lib/field/save";
 import {
-  DEFAULT_UI,
-  EMPTY_RAW,
-  FIELD_KEY,
-  FIELD_UI_KEY,
-  readRecords,
-  recordResult,
-  restoreRun,
-  savedRunInfo,
-  serializeRun,
-  type FieldRecord,
-  type FieldUi,
-  type PanelPos,
-} from "@/lib/field/save";
+  FIELD_INDEX_KEY,
+  addActivity,
+  addSnapshot,
+  createProject,
+  deleteProject,
+  duplicateProject,
+  eventsToActivity,
+  loadProjectRun,
+  migrateLegacy,
+  readHistory,
+  readIndex,
+  renameProject,
+  restoreSnapshot,
+  rewindProject,
+  saveProject,
+  summarize,
+  type Activity as ActivityEntry,
+  type ProjectMeta,
+  type Snapshot,
+} from "@/lib/field/projects";
 import { useLocalStore } from "@/lib/localStore";
 import { cn } from "@/components/ui/Panel";
 import type { CameraId, World } from "./engine/World";
@@ -119,6 +130,7 @@ import { GaugeCluster, RecorderChart, WellPath } from "./console";
 import { PadPlanner, PadWells, ProblemPanel, Trainer, problemOf } from "./operations";
 import { Recorder } from "./recorder";
 import { EquipGuide } from "./guide";
+import { ActivityView, PastBanner, ProjectsHub, playTime } from "./projects";
 import { EQUIP_EVENT } from "@/lib/field/equipment";
 import { JAR_PERIOD, overbalanceOf, phaseOf, stringOps } from "@/lib/field/ops";
 
@@ -156,120 +168,6 @@ const SHORTCUTS: [string, string][] = [
   ["F", "Fullscreen"],
   ["?", "This help"],
 ];
-
-/* ------------------------------------------------------------------ */
-/* Intro                                                               */
-/* ------------------------------------------------------------------ */
-
-function Intro({
-  env,
-  onEnv,
-  onStart,
-  saved,
-  onResume,
-  records,
-}: {
-  env: Env;
-  onEnv: (e: Env) => void;
-  onStart: () => void;
-  saved: ReturnType<typeof savedRunInfo>;
-  onResume: () => void;
-  records: Partial<Record<Env, FieldRecord>>;
-}) {
-  return (
-    <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-end overflow-y-auto bg-gradient-to-t from-black/85 via-black/35 to-black/10 p-4 sm:p-8">
-      <div className="pointer-events-auto mx-auto w-full max-w-5xl">
-        <div className="mb-1 text-[11px] font-semibold tracking-[0.2em] text-[#ff9a5c] uppercase">DrillSim · Field Life</div>
-        <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-5xl">From first seismic shot to last barrel.</h1>
-        <p className="mt-3 max-w-2xl text-[14px] leading-relaxed text-white/70 sm:text-[15px]">
-          Run a whole oilfield campaign in a live 3D scene. Shoot the survey, map the trap and plan the well. Then mobilise the
-          rig, drill through overpressure, fish out what breaks and complete the well. Skid to the next slot and drill horizontals,
-          slants and injectors from the same cellar, then bring the pad on stream. Every decision costs days and dollars.
-        </p>
-
-        {saved && (
-          <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-[#5fe08a]/35 bg-[#0d1a12]/70 p-3 backdrop-blur-md sm:p-4">
-            <Save className="size-5 text-[#5fe08a]" />
-            <div className="min-w-0 flex-1">
-              <div className="text-[14px] font-semibold text-white">Campaign in progress · {ENVS[saved.env].name}</div>
-              <div className="text-[12px] text-white/60">
-                Phase {saved.stageIndex + 1}/7 {saved.stage} · day {Math.floor(saved.day)} · spent {fmtMoney(saved.cost)}
-                {saved.savedAt && <> · saved {new Date(saved.savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</>}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onResume}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#1f9d4d] px-4 py-2.5 text-[14px] font-semibold text-white transition hover:bg-[#25b058]"
-            >
-              <Play className="size-4" /> Resume campaign
-            </button>
-          </div>
-        )}
-
-        <div className="mt-5 grid gap-3 sm:grid-cols-3">
-          {(Object.keys(ENVS) as Env[]).map((id) => {
-            const e = ENVS[id];
-            const Icon = ENV_ICON[id];
-            const on = env === id;
-            const best = records[id];
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => onEnv(id)}
-                className={cn(
-                  "relative rounded-xl border p-4 text-left backdrop-blur-md transition",
-                  on ? "border-[#ff7a33] bg-[#ff7a33]/15 ring-1 ring-[#ff7a33]/50" : "border-white/12 bg-black/45 hover:border-white/30",
-                )}
-              >
-                {best && (
-                  <div className="absolute top-3 right-3 flex items-center gap-1 rounded-md bg-black/40 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#ffd27a]" title={`${best.runs} campaign${best.runs === 1 ? "" : "s"} completed`}>
-                    <Trophy className="size-3" /> {best.letter} · {best.score}
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <Icon className={cn("size-5", on ? "text-[#ff9a5c]" : "text-white/70")} />
-                  <div className="text-[15px] font-semibold text-white">{e.name}</div>
-                </div>
-                <div className="mt-1 text-[12px] text-white/60">{e.rig}</div>
-                <p className="mt-2 text-[12.5px] leading-snug text-white/75">{e.blurb}</p>
-                <div className="mt-3 grid grid-cols-3 gap-1.5 text-[11px]">
-                  <div>
-                    <div className="text-white/45">Water</div>
-                    <div className="font-mono text-white">{e.waterDepthFt ? `${e.waterDepthFt.toLocaleString("en-US")} ft` : "none"}</div>
-                  </div>
-                  <div>
-                    <div className="text-white/45">Day rate</div>
-                    <div className="font-mono text-white">{fmtMoney(e.dayRate)}</div>
-                  </div>
-                  <div>
-                    <div className="text-white/45">Facility</div>
-                    <div className="font-mono text-white">{e.facility}</div>
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-        <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={onStart}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#ff7a33] px-5 py-3 text-[15px] font-semibold text-[#160a03] shadow-[0_8px_30px_rgba(255,122,51,0.35)] transition hover:bg-[#ff8c4d]"
-          >
-            {saved ? "Start a new campaign" : "Start the campaign"} <ArrowRight className="size-4" />
-          </button>
-          <div className="text-[12px] text-white/55">
-            Drag to orbit · scroll to zoom · right-drag to pan · <kbd className="rounded bg-white/10 px-1">Space</kbd> pause ·{" "}
-            <kbd className="rounded bg-white/10 px-1">1–7</kbd> cameras · <kbd className="rounded bg-white/10 px-1">?</kbd> all shortcuts
-          </div>
-        </div>
-        {saved && <p className="mt-2 text-[11.5px] text-white/45">Starting a new campaign replaces the saved one once it auto-saves.</p>}
-      </div>
-    </div>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /* Mission panel                                                       */
@@ -893,7 +791,7 @@ function Toast({ s }: { s: FieldState }) {
   );
 }
 
-function Summary({ s, onRestart, best }: { s: FieldState; onRestart: () => void; best: FieldRecord | undefined }) {
+function Summary({ s, onNew, onProjects, best }: { s: FieldState; onNew: () => void; onProjects: () => void; best: FieldRecord | undefined }) {
   const g = grade(s);
   const p = s.prod;
   const env = ENVS[s.env];
@@ -938,8 +836,11 @@ function Summary({ s, onRestart, best }: { s: FieldState; onRestart: () => void;
           {p.paybackDay === null ? " The project never paid back. Try more aggressive choke management or a cheaper environment." : ""}
         </p>
         <div className="mt-5 flex gap-2">
-          <HudButton tone="accent" className="px-4 py-2" onClick={onRestart}>
+          <HudButton tone="accent" className="px-4 py-2" onClick={onNew}>
             <RotateCcw className="size-3.5" /> Run another field
+          </HudButton>
+          <HudButton className="px-4 py-2" onClick={onProjects}>
+            <FolderOpen className="size-3.5" /> All projects
           </HudButton>
         </div>
       </Glass>
@@ -947,7 +848,7 @@ function Summary({ s, onRestart, best }: { s: FieldState; onRestart: () => void;
   );
 }
 
-function Help({ onClose }: { onClose: () => void }) {
+function Help({ onClose, demo }: { onClose: () => void; demo?: boolean }) {
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={onClose}>
       <Glass className="w-full max-w-md p-5">
@@ -968,7 +869,7 @@ function Help({ onClose }: { onClose: () => void }) {
           </div>
           <p className="mt-4 text-[11.5px] leading-relaxed text-white/50">
             Drag a panel by its header to move it, use the chevron to minimise it, and double-click a header to snap it back. Progress saves
-            automatically to your account.
+            automatically {demo ? "in this browser" : "to your account"}, project by project.
           </p>
         </div>
       </Glass>
@@ -980,7 +881,32 @@ function Help({ onClose }: { onClose: () => void }) {
 /* App                                                                 */
 /* ------------------------------------------------------------------ */
 
-export function FieldSimApp() {
+/** What changed between two milestone keys, as a snapshot label. */
+const milestoneKey = (st: FieldState) =>
+  `${st.stage}|${st.drill.casingSet}|${st.wells.length}|${st.prod.online}|${st.prod.ended}|${Object.keys(st.done).sort().join(",")}`;
+
+function labelOf(st: FieldState) {
+  const stage = STAGES.find((x) => x.id === st.stage);
+  if (st.prod.ended) return "Field life complete";
+  if (st.stage === "produce" && st.prod.online) return `On stream · ${(st.prod.day / 365).toFixed(1)} y`;
+  if (st.stage === "drill") return `${stage?.title ?? "Drilling"} · ${wellName(st.wells.length)} · ${st.drill.casingSet} string${st.drill.casingSet === 1 ? "" : "s"} set · day ${Math.floor(st.day)}`;
+  return `${stage?.title ?? st.stage} · day ${Math.floor(st.day)}`;
+}
+
+function milestoneText(prev: string, st: FieldState) {
+  const [stage, casing, wells, online, , done = ""] = prev.split("|");
+  if (st.prod.ended) return "Field reached its economic limit";
+  if (String(st.prod.online) !== online && st.prod.online) return "First oil";
+  if (stage !== st.stage) return `${STAGES.find((x) => x.id === st.stage)?.title ?? st.stage} started`;
+  if (String(st.wells.length) !== wells) return `${wellName(st.wells.length - 1)} completed`;
+  if (String(st.drill.casingSet) !== casing) return `Casing string ${st.drill.casingSet} set`;
+  const before = new Set(done.split(","));
+  const task = Object.keys(st.done).find((id) => !before.has(id));
+  if (task) return TASK[task] ? `${pick(TASK[task].title, st.env)}: done` : "Task done";
+  return labelOf(st);
+}
+
+export function FieldSimApp({ demo = false }: { demo?: boolean } = {}) {
   const [store] = useState(() => new FieldStore("onshore"));
   const [audio] = useState(() => new FieldAudio());
   const [recorder] = useState(() => new Recorder());
@@ -989,12 +915,25 @@ export function FieldSimApp() {
   const rootRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<World | null>(null);
-  const [rawSave, setRawSave] = useLocalStore<unknown>(FIELD_KEY, EMPTY_RAW);
+  const [indexRaw] = useLocalStore<unknown>(FIELD_INDEX_KEY, EMPTY_RAW);
   const [uiRaw, setUi] = useLocalStore<FieldUi>(FIELD_UI_KEY, DEFAULT_UI);
   const ui: FieldUi = { ...DEFAULT_UI, ...uiRaw, panels: { ...DEFAULT_UI.panels, ...(uiRaw?.panels ?? {}) } };
-  const records = useMemo(() => readRecords(rawSave), [rawSave]);
-  const saved = useMemo(() => savedRunInfo(rawSave), [rawSave]);
-  const savedAt = typeof (rawSave as { savedAt?: unknown } | null)?.savedAt === "string" ? (rawSave as { savedAt: string }).savedAt : null;
+  const index = useMemo(() => readIndex(indexRaw), [indexRaw]);
+  const records = index.records;
+  /** The project being played (null on the projects screen). */
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const projectRef = useRef<string | null>(null);
+  const [activity, setActivity] = useState<{ focus: string | null } | null>(null);
+  /** Looking at a snapshot: the scene shows it read-only, the live campaign waits in liveRef. */
+  const [past, setPast] = useState<{ snap: Snapshot; project: ProjectMeta } | null>(null);
+  const pastRef = useRef<{ snap: Snapshot; project: ProjectMeta } | null>(null);
+  const liveRef = useRef<{ id: string; run: FieldState } | null>(null);
+  /** The current sitting: real seconds played and where it began. */
+  const sessionRef = useRef<{ id: string; lastTick: number; total: number; day: number } | null>(null);
+  const snapRef = useRef({ key: "", ms: 0 });
+  /** Mission-log entries waiting to be written to the activity log. */
+  const pendingRef = useRef<ActivityEntry[]>([]);
+  const project = index.projects.find((p) => p.id === projectId) ?? null;
 
   const [xray, setXray] = useState<boolean | null>(null);
   const [night, setNight] = useState(false);
@@ -1020,40 +959,95 @@ export function FieldSimApp() {
   const optsRef = useRef({ xray, night, labels, weatherSel, cinematic, preview, quality });
   const saveRef = useRef<() => void>(() => {});
 
-  const act = useCallback((fn: (x: FieldState) => void) => store.act(fn), [store]);
+  // A snapshot being looked at is read-only.
+  const act = useCallback(
+    (fn: (x: FieldState) => void) => {
+      if (!pastRef.current) store.act(fn);
+    },
+    [store],
+  );
   const env = s.env;
 
-  // Auto-save: the running campaign, or the result once the field reaches its economic limit.
+  // Earlier versions kept a single campaign: it becomes the first project.
+  useEffect(() => migrateLegacy(), []);
+
+  // Auto-save the open project: the campaign, time played, activity and snapshots.
   useEffect(() => {
-    const recorded = new WeakSet<FieldState>();
     saveRef.current = () => {
+      const id = projectRef.current;
       const st = store.state;
-      if (!st.started) return;
-      if (st.prod.ended) {
-        if (recorded.has(st)) return;
-        recorded.add(st);
-        setRawSave((prev: unknown) => ({ v: 1, run: null, savedAt: new Date().toISOString(), records: recordResult(readRecords(prev), st) }));
-        return;
+      if (!id || pastRef.current || !st.started) return;
+      const now = Date.now();
+      const sess = sessionRef.current ?? (sessionRef.current = { id, lastTick: now, total: 0, day: summarize(st).day });
+      const played = document.visibilityState === "visible" ? Math.min(60, Math.max(0, (now - sess.lastTick) / 1000)) : 0;
+      sess.lastTick = now;
+      sess.total += played;
+      if (pendingRef.current.length) {
+        addActivity(id, pendingRef.current);
+        pendingRef.current = [];
       }
-      setRawSave((prev: unknown) => ({ v: 1, run: serializeRun(st), savedAt: new Date().toISOString(), records: readRecords(prev) }));
+      const key = milestoneKey(st);
+      const sr = snapRef.current;
+      if (key !== sr.key) {
+        const text = milestoneText(sr.key, st);
+        addSnapshot(id, st, "milestone", text);
+        addActivity(id, [{ at: new Date(now).toISOString(), kind: "milestone", text, sim: st.events[0]?.at, stage: st.stage }]);
+        snapRef.current = { key, ms: now };
+      } else if (now - sr.ms > 10 * 60_000) {
+        addSnapshot(id, st, "day", labelOf(st));
+        snapRef.current = { key, ms: now };
+      }
+      saveProject(id, st, Math.round(played));
     };
+  }, [store]);
+
+  /** Start tracking a project that has just been loaded into the scene. */
+  const beginTracking = useCallback((id: string, run: FieldState) => {
+    projectRef.current = id;
+    setProjectId(id);
+    sessionRef.current = null;
+    pendingRef.current = [];
+    snapRef.current = { key: milestoneKey(run), ms: Date.now() };
+    if (!readHistory(id).snaps.length) addSnapshot(id, run, "start", "Campaign started");
+  }, []);
+
+  /** Close the current sitting: save, and note it in the activity log. */
+  const endSession = useCallback(() => {
+    saveRef.current();
+    const sess = sessionRef.current;
+    sessionRef.current = null;
+    const st = store.state;
+    if (!sess || sess.total < 20 || pastRef.current) return;
+    const from = Math.floor(sess.day);
+    const to = Math.floor(summarize(st).day);
+    addSnapshot(sess.id, st, "session", labelOf(st));
+    addActivity(sess.id, [
+      { at: new Date().toISOString(), kind: "session", text: `Played ${playTime(sess.total)}${to > from ? ` · day ${from} → ${to}` : ""}`, stage: st.stage, sec: Math.round(sess.total) },
+    ]);
+  }, [store]);
+
+  useEffect(() => {
     const id = window.setInterval(() => saveRef.current(), 15_000);
     const flush = () => saveRef.current();
     const onVis = () => {
       if (document.visibilityState === "hidden") {
         flush();
         audio.suspend(true);
-      } else audio.suspend(false);
+      } else {
+        audio.suspend(false);
+        // Time away does not count as play.
+        if (sessionRef.current) sessionRef.current.lastTick = Date.now();
+      }
     };
-    window.addEventListener("pagehide", flush);
+    window.addEventListener("pagehide", endSession);
     document.addEventListener("visibilitychange", onVis);
     return () => {
       window.clearInterval(id);
-      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("pagehide", endSession);
       document.removeEventListener("visibilitychange", onVis);
-      flush();
+      endSession();
     };
-  }, [store, setRawSave, audio]);
+  }, [audio, endSession]);
 
   // Build the 3D world for the chosen environment and run the frame loop.
   useEffect(() => {
@@ -1083,7 +1077,7 @@ export function FieldSimApp() {
         const loop = (now: number) => {
           const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
           last = now;
-          store.tick(dt);
+          if (!pastRef.current) store.tick(dt);
           const st = store.state;
           const w = world!;
           if (st !== seenState) {
@@ -1099,6 +1093,7 @@ export function FieldSimApp() {
           if (top && top.id > lastEvent) {
             const fresh = st.events.filter((e) => e.id > lastEvent).reverse();
             lastEvent = top.id;
+            if (projectRef.current && !pastRef.current) pendingRef.current.push(...eventsToActivity(fresh, st));
             for (const e of fresh) {
               audio.event(e, st.env !== "onshore");
               if (e.tag === "kick") w.shake(0.45);
@@ -1202,31 +1197,120 @@ export function FieldSimApp() {
 
   const cycleQuality = useCallback(() => setQuality((q) => (q === "auto" ? "high" : q === "high" ? "low" : "auto")), []);
 
-  const start = useCallback(() => {
-    audio.unlock();
-    store.act((x) => {
-      x.started = true;
-    });
-    setCam(null);
-  }, [store, audio]);
+  const clearPast = useCallback(() => {
+    pastRef.current = null;
+    liveRef.current = null;
+    setPast(null);
+  }, []);
 
-  const resume = useCallback(() => {
-    audio.unlock();
-    const run = restoreRun((rawSave as { run?: unknown } | null)?.run);
-    if (!run) return;
-    store.load(run);
+  const freshView = useCallback(() => {
     setCam(null);
     setXray(null);
-  }, [store, rawSave, audio]);
-
-  const restart = useCallback(() => {
     setConfirmRestart(false);
-    const st = store.state;
-    if (st.started && !st.prod.ended) setRawSave((prev: unknown) => ({ v: 1, run: null, savedAt: null, records: readRecords(prev) }));
-    store.reset(st.env);
-    setCam(null);
-    setXray(null);
-  }, [store, setRawSave]);
+  }, []);
+
+  const openProject = useCallback(
+    (id: string) => {
+      audio.unlock();
+      endSession();
+      clearPast();
+      const run = loadProjectRun(id);
+      if (!run) return;
+      if (demo && run.env !== "onshore") return;
+      run.started = true;
+      beginTracking(id, run);
+      store.load(run);
+      setActivity(null);
+      freshView();
+    },
+    [store, audio, demo, endSession, clearPast, beginTracking, freshView],
+  );
+
+  const createNew = useCallback(
+    (name: string, e: Env) => {
+      audio.unlock();
+      endSession();
+      clearPast();
+      const run = initialState(demo ? "onshore" : e);
+      run.started = true;
+      const meta = createProject(name, run.env, run);
+      beginTracking(meta.id, run);
+      store.load(run);
+      freshView();
+    },
+    [store, audio, demo, endSession, clearPast, beginTracking, freshView],
+  );
+
+  /** Back to the projects screen: the campaign stays saved where it is. */
+  const leaveProject = useCallback(() => {
+    endSession();
+    clearPast();
+    projectRef.current = null;
+    setProjectId(null);
+    store.reset(store.state.env);
+    freshView();
+  }, [store, endSession, clearPast, freshView]);
+
+  /** Start the open project's campaign over (its history is kept). */
+  const restart = useCallback(() => {
+    const id = projectRef.current;
+    const run = initialState(store.state.env);
+    run.started = true;
+    if (id) {
+      endSession();
+      saveProject(id, run);
+      addActivity(id, [{ at: new Date().toISOString(), kind: "session", text: "Started the campaign over" }]);
+      beginTracking(id, run);
+    }
+    store.load(run);
+    freshView();
+  }, [store, endSession, beginTracking, freshView]);
+
+  /** Show a project as it was when a snapshot was taken, without touching the live campaign. */
+  const viewPast = useCallback(
+    (p: ProjectMeta, snap: Snapshot) => {
+      const run = restoreSnapshot(snap);
+      if (!run) return;
+      if (!pastRef.current) {
+        endSession();
+        liveRef.current = projectRef.current ? { id: projectRef.current, run: store.state } : null;
+      }
+      run.started = true;
+      run.paused = true;
+      const next = { snap, project: p };
+      pastRef.current = next;
+      setPast(next);
+      setActivity(null);
+      store.load(run);
+      freshView();
+    },
+    [store, endSession, freshView],
+  );
+
+  const backToNow = useCallback(() => {
+    const live = liveRef.current;
+    const env0 = pastRef.current?.snap.run.env ?? store.state.env;
+    clearPast();
+    if (live) {
+      beginTracking(live.id, live.run);
+      store.load(live.run);
+    } else store.reset(env0);
+    freshView();
+  }, [store, clearPast, beginTracking, freshView]);
+
+  /** Continue the project from the snapshot being looked at. */
+  const rewind = useCallback(() => {
+    const p = pastRef.current;
+    if (!p) return;
+    clearPast();
+    const run = rewindProject(p.project.id, p.snap);
+    if (!run) return backToNow();
+    run.started = true;
+    run.paused = true;
+    beginTracking(p.project.id, run);
+    store.load(run);
+    freshView();
+  }, [store, clearPast, beginTracking, freshView, backToNow]);
 
   // Clicking a label or a piece of equipment in the scene opens its page in the guide.
   useEffect(() => {
@@ -1265,13 +1349,14 @@ export function FieldSimApp() {
       const st = store.state;
       if (e.key === "Escape") {
         setHelp(false);
+        setActivity(null);
         closeGuide();
         setHud(true);
         setConfirmRestart(false);
         return;
       }
       if (e.code === "Space") {
-        if (!st.started) return;
+        if (!st.started || pastRef.current) return;
         e.preventDefault();
         store.act((x) => void (x.paused = !x.paused));
         return;
@@ -1315,7 +1400,7 @@ export function FieldSimApp() {
       onClickCapture={(e) => {
         if ((e.target as HTMLElement).closest("button")) audio.click();
       }}
-      className="relative h-[calc(100dvh-57px)] min-h-[560px] overflow-hidden bg-[#06080b] text-white lg:h-dvh"
+      className={cn("relative min-h-[560px] overflow-hidden bg-[#06080b] text-white", demo ? "h-dvh" : "h-[calc(100dvh-57px)] lg:h-dvh")}
     >
       <style>{`@keyframes fl-pop{0%{transform:translateY(-10px) scale(.96);opacity:0}100%{transform:none;opacity:1}}@keyframes fl-flash{0%,100%{opacity:0}50%{opacity:.35}}`}</style>
       <div ref={viewRef} className="absolute inset-0 isolate" />
@@ -1329,7 +1414,21 @@ export function FieldSimApp() {
         </div>
       )}
 
-      {!s.started && <Intro env={env} onEnv={(e) => store.reset(e)} onStart={start} saved={saved} onResume={resume} records={records} />}
+      {!s.started && (
+        <ProjectsHub
+          index={index}
+          env={env}
+          onEnv={(e) => store.reset(demo ? "onshore" : e)}
+          onCreate={createNew}
+          onOpen={openProject}
+          onRename={renameProject}
+          onDuplicate={(id) => void duplicateProject(id)}
+          onDelete={deleteProject}
+          onActivity={() => setActivity({ focus: null })}
+          records={records}
+          demo={demo}
+        />
+      )}
 
       {s.started && !hud && (
         <button
@@ -1350,13 +1449,19 @@ export function FieldSimApp() {
                 const Icon = ENV_ICON[env];
                 return <Icon className="size-4 text-[#ff9a5c]" />;
               })()}
-              <div className="leading-tight">
-                <div className="text-[12.5px] font-semibold">Field Life</div>
-                <div className="text-[10.5px] text-white/55">{ENVS[env].title}</div>
+              <div className="max-w-[11rem] leading-tight">
+                <div className="truncate text-[12.5px] font-semibold">{past?.project.name ?? project?.name ?? "Field Life"}</div>
+                <div className="truncate text-[10.5px] text-white/55">{ENVS[env].title}</div>
               </div>
-              {confirmRestart ? (
+              <HudButton title="All projects" className="ml-1 px-2" onClick={leaveProject}>
+                <FolderOpen className="size-3.5" />
+              </HudButton>
+              <HudButton title="Activity log and history" className="px-2" onClick={() => setActivity({ focus: past?.project.id ?? projectId })}>
+                <CalendarDays className="size-3.5" />
+              </HudButton>
+              {past ? null : confirmRestart ? (
                 <div className="ml-1 flex items-center gap-1">
-                  <span className="text-[11px] text-white/70">Abandon?</span>
+                  <span className="text-[11px] text-white/70">Start over?</span>
                   <HudButton tone="alarm" className="animate-none px-2" onClick={restart}>
                     Yes
                   </HudButton>
@@ -1365,7 +1470,7 @@ export function FieldSimApp() {
                   </HudButton>
                 </div>
               ) : (
-                <HudButton title="Restart" className="ml-1 px-2" onClick={() => (s.prod.ended ? restart() : setConfirmRestart(true))}>
+                <HudButton title="Start this campaign over" className="px-2" onClick={() => (s.prod.ended ? restart() : setConfirmRestart(true))}>
                   <RotateCcw className="size-3.5" />
                 </HudButton>
               )}
@@ -1405,12 +1510,12 @@ export function FieldSimApp() {
                 <div className="text-[10px] text-white/45 uppercase">NPT</div>
                 <div className={cn("font-mono text-[13px] font-semibold tabular-nums", s.npt > 0 && "text-[#ffc14d]")}>{s.npt.toFixed(1)} d</div>
               </div>
-              {savedAt && (
-                <div className="hidden items-center gap-1 text-[10.5px] text-white/45 2xl:flex" title="Progress auto-saves to your account">
-                  <Save className="size-3" /> {new Date(savedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+              {project && !past && (
+                <div className="hidden items-center gap-1 text-[10.5px] text-white/45 2xl:flex" title={demo ? "Progress auto-saves in this browser" : "Progress auto-saves to your account"}>
+                  <Save className="size-3" /> {new Date(project.updatedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
                 </div>
               )}
-              <div className="flex items-center gap-1">
+              <div className={cn("flex items-center gap-1", past && "hidden")}>
                 <HudButton title={s.paused ? "Resume (Space)" : "Pause (Space)"} active={s.paused} className="px-2" onClick={() => act((x) => void (x.paused = !x.paused))}>
                   {s.paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
                 </HudButton>
@@ -1423,7 +1528,8 @@ export function FieldSimApp() {
             </Glass>
           </div>
 
-          {alarm && (
+          {past && <PastBanner snap={past.snap} project={past.project.name} onBack={backToNow} onRewind={rewind} />}
+          {alarm && !past && (
             <div className="flex justify-center">
               <div
                 className={cn(
@@ -1436,7 +1542,7 @@ export function FieldSimApp() {
             </div>
           )}
           {!alarm && <Toast s={s} />}
-          {s.paused && (
+          {s.paused && !past && (
             <div className="flex justify-center">
               <div className="pointer-events-auto rounded-lg bg-black/60 px-3 py-1 text-[12px] font-semibold text-white/80">Paused · press Space</div>
             </div>
@@ -1597,8 +1703,11 @@ export function FieldSimApp() {
           <EquipGuide env={env} id={guideId} onId={openGuideItem} onClose={closeGuide} onShow={showInWorld} />
         </div>
       )}
-      {help && <Help onClose={() => setHelp(false)} />}
-      {s.prod.ended && hud && <Summary s={s} onRestart={restart} best={records[env]} />}
+      {help && <Help demo={demo} onClose={() => setHelp(false)} />}
+      {s.prod.ended && hud && !past && (
+        <Summary s={s} onNew={() => createNew(`${ENVS[env].name} campaign ${index.projects.filter((p) => p.env === env).length + 1}`, env)} onProjects={leaveProject} best={records[env]} />
+      )}
+      {activity && <ActivityView index={index} focus={activity.focus} canView={!loadError} onView={viewPast} onClose={() => setActivity(null)} />}
     </div>
   );
 }

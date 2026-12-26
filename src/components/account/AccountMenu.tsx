@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CreditCard, LogOut } from "lucide-react";
+import { Building2, CreditCard, LogOut } from "lucide-react";
 import { logout } from "@/app/actions/auth";
 import { getCurrentUser } from "@/lib/auth/dal";
 
@@ -41,6 +41,9 @@ export async function AccountMenu() {
           </span>
           <span className="block truncate text-[11.5px] text-ink-3">{user.email}</span>
         </span>
+      </Link>
+      <Link href="/workspace" className={iconLink} aria-label="Company workspaces" title="Company workspaces">
+        <Building2 size={15} />
       </Link>
       <Link href="/billing" className={iconLink} aria-label="Plan and billing" title="Plan and billing">
         <CreditCard size={15} />

@@ -37,14 +37,18 @@ function read<T>(key: string, fallback: T): T {
   return value === undefined ? fallback : (value as T);
 }
 
+/** Returns false when the browser store refused the value (full or unavailable): it is then kept in memory only. */
 function write<T>(key: string, value: T, origin: WriteOrigin = "user") {
   cache.set(key, { value });
+  let stored = true;
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
     /* quota / private mode: keep in memory for this visit */
+    stored = false;
   }
   emit(key, origin);
+  return stored;
 }
 
 /* Imperative access for code outside React (account sync). */
@@ -55,7 +59,22 @@ export function readStore(key: string): unknown {
 }
 
 export function writeStore(key: string, value: unknown, origin: WriteOrigin = "sync") {
-  write(key, value, origin);
+  return write(key, value, origin);
+}
+
+/** Keys in the browser store that match `re` (for keys made at run time, like per-project saves). */
+export function storeKeys(re: RegExp): string[] {
+  const out = new Set<string>();
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && re.test(k)) out.add(k);
+    }
+  } catch {
+    /* storage unavailable */
+  }
+  for (const k of cache.keys()) if (re.test(k) && cache.get(k)?.value !== undefined) out.add(k);
+  return [...out];
 }
 
 export function removeStore(key: string) {

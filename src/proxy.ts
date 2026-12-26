@@ -8,7 +8,7 @@ import { safeNext } from "@/lib/auth/definitions";
  * on every page, action and route handler that needs the user.
  */
 
-const PUBLIC_PATHS = new Set(["/", "/pricing"]);
+const PUBLIC_PATHS = new Set(["/", "/pricing", "/demo"]);
 const AUTH_PATHS = new Set(["/login", "/register"]);
 
 export async function proxy(request: NextRequest) {
@@ -19,6 +19,9 @@ export async function proxy(request: NextRequest) {
     if (!signedIn) return NextResponse.next();
     return NextResponse.redirect(new URL(safeNext(request.nextUrl.searchParams.get("next")), request.url));
   }
+
+  // Signed-in players get the full game, saved to their account.
+  if (pathname === "/demo" && signedIn) return NextResponse.redirect(new URL("/field", request.url));
 
   if (PUBLIC_PATHS.has(pathname) || signedIn) return NextResponse.next();
 

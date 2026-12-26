@@ -210,9 +210,15 @@ export default function Landing() {
                 </li>
               ))}
             </ul>
-            <Link href="/register" className={`${primary} mt-8`}>
-              Start a campaign <ArrowRight size={16} />
-            </Link>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link href="/demo" className={primary}>
+                Play the onshore demo <ArrowRight size={16} />
+              </Link>
+              <Link href="/register" className={secondary}>
+                Start a full campaign
+              </Link>
+            </div>
+            <p className="mt-3 text-[12.5px] text-ink-3">The demo runs in your browser with no account. Sign up to unlock offshore campaigns and keep your projects.</p>
           </div>
           <div className="relative [perspective:1600px]">
             <div className="relative aspect-[4/3] overflow-hidden rounded-3xl border border-line shadow-[var(--shadow-3d-lift)] transition-transform duration-700 lg:[transform:rotateY(-9deg)_rotateX(3deg)] lg:hover:[transform:rotateY(-3deg)_rotateX(1deg)]">

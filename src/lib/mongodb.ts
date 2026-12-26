@@ -20,6 +20,14 @@ async function ensureIndexes(db: Db) {
     db.collection("loginAttempts").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     // Processed webhook event ids, kept for 30 days to make webhooks idempotent.
     db.collection("billingEvents").createIndex({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 30 }),
+    // Company workspaces.
+    db.collection("workspaceMembers").createIndex({ workspaceId: 1, userId: 1 }, { unique: true }),
+    db.collection("workspaceMembers").createIndex({ userId: 1 }),
+    db.collection("workspaceInvites").createIndex({ tokenHash: 1 }, { unique: true }),
+    db.collection("workspaceInvites").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    db.collection("workspaceWells").createIndex({ workspaceId: 1, updatedAt: -1 }),
+    db.collection("workspaceActivity").createIndex({ workspaceId: 1, at: -1 }),
+    db.collection("workspaceActivity").createIndex({ at: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 365 }),
   ]);
 }
 

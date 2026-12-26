@@ -1,7 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ClipboardPaste, Download, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ClipboardPaste, Download, FileUp, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { LogTracks } from "@/components/charts/LogTracks";
+import { PlotterShare, fetchSharedWell, type WellLink } from "@/components/workspace/PlotterShare";
+import type { SharedWellData } from "@/lib/workspace/types";
 import { Trajectory3D } from "@/components/charts/Trajectory3D";
 import { WellDiagram } from "@/components/charts/WellDiagram";
 import { XYChart } from "@/components/charts/XYChart";
@@ -9,26 +12,48 @@ import { Button, NumberField, Segmented, TextArea, TextField, Toggle } from "@/c
 import { Panel, cn } from "@/components/ui/Panel";
 import { Badge, Callout, Stat, StatGrid } from "@/components/ui/Stat";
 import { Unit } from "@/components/ui/Unit";
-import { computePlot, parseSurveyText, PLOT_COLS, pointAtMd, toCsv, type PlotRow } from "@/lib/calc/surveyData";
+import { computePlot, parseSurveyText, PLOT_COLS, pointAtMd, toCsv, type PlotRow, type PlotStation } from "@/lib/calc/surveyData";
+import { MAX_FILE_BYTES, TEMPLATES, defaultTracks, readWellFile, type FileKind, type ImportOutcome, type LogSet, type TableKind } from "@/lib/import/wellFiles";
 import { planWell } from "@/lib/calc/trajectory";
 import { fmt, gauss, rng } from "@/lib/format";
 import { useLocalStore } from "@/lib/localStore";
 
-type CasingRow = { label: string; shoe: string; od: string; hole: string };
-type TopRow = { name: string; tvd: string };
-type TargetRow = { name: string; tvd: string; ns: string; ew: string; radius: string };
+/** The well on screen (see SharedWellData), plus the workspace copy it is linked to, if any. */
+type PlotState = SharedWellData & { linked?: WellLink | null };
 
-type PlotState = {
-  wellName: string;
-  vsAz: string;
-  elevation: string;
-  openHole: string;
-  useGiven: boolean;
-  rows: PlotRow[];
-  casing: CasingRow[];
-  tops: TopRow[];
-  targets: TargetRow[];
-};
+function dataOf(st: PlotState): SharedWellData {
+  const d: PlotState = { ...st };
+  delete d.linked;
+  return d;
+}
+
+/** One file from the last import, with what came of it. */
+type ImportReport = { id: number; name: string; text: string; kind: FileKind | "error"; summary: string; notes: string[] };
+
+const KIND_LABEL: Record<FileKind, string> = { survey: "Survey", casing: "Casing", tops: "Formation tops", las: "LAS logs" };
+
+/** Measured depth where the well reaches a TVD (straight down when there is no survey). */
+function mdAtTvd(st: PlotStation[], tvd: number) {
+  const v = st.filter((s) => Number.isFinite(s.tvd));
+  if (v.length < 2) return tvd;
+  if (tvd <= v[0].tvd) return v[0].md - (v[0].tvd - tvd);
+  for (let i = 1; i < v.length; i++) {
+    if (tvd <= v[i].tvd) {
+      const t = (tvd - v[i - 1].tvd) / Math.max(1e-6, v[i].tvd - v[i - 1].tvd);
+      return v[i - 1].md + (v[i].md - v[i - 1].md) * t;
+    }
+  }
+  return NaN;
+}
+
+function download(name: string, text: string, type = "text/plain") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const el = document.createElement("a");
+  el.href = url;
+  el.download = name;
+  el.click();
+  URL.revokeObjectURL(url);
+}
 
 const COL_META: Record<keyof PlotRow, { label: string; unit: string; hint: string }> = {
   md: { label: "MD", unit: "ft", hint: "Measured depth — required" },
@@ -110,6 +135,31 @@ export function WellPlotterApp() {
   const [pasteMsg, setPasteMsg] = useState<string | null>(null);
   const [view, setView] = useState<"plan" | "3d" | "inc" | "dls">("plan");
   const [trueScale, setTrueScale] = useState(true);
+  const [reports, setReports] = useState<ImportReport[]>([]);
+  const [dragOver, setDragOver] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const reportId = useRef(0);
+  const [openMsg, setOpenMsg] = useState<string | null>(null);
+
+  // Opened from a workspace ("Open" on a shared well): load it, then tidy the address.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const ws = q.get("ws");
+    const well = q.get("well");
+    if (!ws || !well) return;
+    let live = true;
+    fetchSharedWell(ws, well)
+      .then((w) => {
+        if (!live) return;
+        setSt((s) => ({ ...s, ...w.data, linked: { ws, wsName: w.wsName, well, name: w.name, field: w.field, rig: w.rig, status: w.status } }));
+        setOpenMsg(`Opened ${w.name} from ${w.wsName}.`);
+      })
+      .catch((e: unknown) => live && setOpenMsg(e instanceof Error ? e.message : "Couldn't open that well."))
+      .finally(() => window.history.replaceState(null, "", window.location.pathname));
+    return () => {
+      live = false;
+    };
+  }, [setSt]);
 
   const set = (patch: Partial<PlotState>) => setSt((s) => ({ ...s, ...patch }));
   const vsAz = Number.isFinite(num(st.vsAz)) ? num(st.vsAz) : 0;
@@ -153,6 +203,75 @@ export function WellPlotterApp() {
     setPasteText("");
   };
 
+  /** Apply parsed files to the plot: surveys first, so tops given in MD can be placed on the new path. */
+  const applyImports = (items: { name: string; text: string; out: ImportOutcome }[]) => {
+    const order: Record<string, number> = { survey: 0, las: 1, casing: 2, tops: 3, error: 4 };
+    const sorted = [...items].sort((a, b) => order[a.out.kind] - order[b.out.kind]);
+    const patch: Partial<PlotState> = {};
+    const made: ImportReport[] = [];
+    for (const { name, text, out } of sorted) {
+      const id = ++reportId.current;
+      if (out.kind === "error") {
+        made.push({ id, name, text, kind: "error", summary: out.message, notes: [] });
+        continue;
+      }
+      if (out.kind === "survey") {
+        patch.rows = out.rows;
+        patch.useGiven = false;
+        made.push({ id, name, text, kind: "survey", summary: `${out.rows.length} stations to ${fmt(Number(out.rows[out.rows.length - 1].md), 0)} ft MD`, notes: out.notes });
+      } else if (out.kind === "casing") {
+        patch.casing = out.rows;
+        made.push({ id, name, text, kind: "casing", summary: `${out.rows.length} string${out.rows.length === 1 ? "" : "s"}, deepest shoe ${fmt(Number(out.rows[out.rows.length - 1].shoe), 0)} ft MD`, notes: out.notes });
+      } else if (out.kind === "tops") {
+        let rows = out.rows;
+        if (out.basis === "md") {
+          const path = computePlot(patch.rows ?? st.rows, vsAz, false);
+          rows = rows.map((r) => {
+            const p = pointAtMd(path, Number(r.tvd));
+            return { ...r, tvd: p && Number.isFinite(p.tvd) ? String(Math.round(p.tvd)) : r.tvd };
+          });
+        }
+        patch.tops = rows;
+        made.push({ id, name, text, kind: "tops", summary: `${rows.length} top${rows.length === 1 ? "" : "s"}`, notes: out.notes });
+      } else {
+        const L = out.logs;
+        patch.logs = L;
+        patch.logTracks = defaultTracks(L.curves);
+        if (!st.wellName.trim() || st.wellName === DEFAULT_STATE.wellName) patch.wellName = L.well;
+        made.push({
+          id,
+          name,
+          text,
+          kind: "las",
+          summary: `${L.curves.length} curve${L.curves.length === 1 ? "" : "s"} (${L.curves.map((c) => c.mnem).join(", ")}), ${fmt(L.depth[0], 0)}–${fmt(L.depth[L.depth.length - 1], 0)} ft`,
+          notes: out.notes,
+        });
+      }
+    }
+    if (Object.keys(patch).length) set(patch);
+    setReports(made);
+  };
+
+  const importFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files).slice(0, 12);
+    const items = await Promise.all(
+      list.map(async (f) => {
+        if (f.size > MAX_FILE_BYTES) return { name: f.name, text: "", out: { kind: "error", message: `Larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.` } as ImportOutcome };
+        const text = await f.text();
+        return { name: f.name, text, out: readWellFile(f.name, text) };
+      }),
+    );
+    applyImports(items);
+  };
+
+  /** Read one file again as a different kind, when the guess was wrong. */
+  const reimport = (r: ImportReport, as: TableKind) => {
+    const others = reports.filter((x) => x.id !== r.id);
+    const item = { name: r.name, text: r.text, out: readWellFile(r.name, r.text, as) };
+    applyImports([item]);
+    setReports((now) => [...others, ...now]);
+  };
+
   const exportCsv = () => {
     const blob = new Blob([toCsv(stations, elev)], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
@@ -191,6 +310,94 @@ export function WellPlotterApp() {
             </div>
           </Panel>
 
+          <PlotterShare
+            data={dataOf(st)}
+            linked={st.linked ?? null}
+            onLinked={(linked) => set({ linked })}
+            onOpen={(data, linked) => setSt((s) => ({ ...s, ...data, linked }))}
+          />
+          {openMsg && (
+            <Callout status="info" title="Company workspace">
+              {openMsg}
+            </Callout>
+          )}
+
+          <Panel title="Import files" subtitle="Survey listings, casing and formation tops as CSV or text, and LAS 1.2 / 2.0 well logs. Metres are converted to feet.">
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept=".csv,.txt,.tsv,.las,.dat,.prn,text/csv,text/plain"
+              className="sr-only"
+              aria-label="Choose well files to import"
+              onChange={(e) => {
+                if (e.target.files?.length) void importFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                if (e.dataTransfer.files.length) void importFiles(e.dataTransfer.files);
+              }}
+              className={cn(
+                "flex w-full flex-col items-center gap-1.5 rounded-xl border border-dashed px-4 py-5 text-center transition",
+                dragOver ? "border-accent bg-[color-mix(in_oklab,var(--accent)_10%,transparent)]" : "border-line bg-panel-2 hover:border-ink-3",
+              )}
+            >
+              <FileUp size={20} className="text-ink-2" />
+              <span className="text-[13px] font-semibold text-ink">Drop files here or browse</span>
+              <span className="text-[11.5px] text-ink-3">Several at once is fine: each file is recognised from its header</span>
+            </button>
+            {reports.length > 0 && (
+              <ul className="mt-3 flex flex-col gap-2">
+                {reports.map((r) => (
+                  <li key={r.id} className="rounded-lg border border-line bg-panel-2 px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <Badge status={r.kind === "error" ? "warning" : "good"}>{r.kind === "error" ? "Not imported" : KIND_LABEL[r.kind]}</Badge>
+                      <span className="min-w-0 truncate text-[12px] font-medium text-ink" title={r.name}>
+                        {r.name}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[12px] leading-snug text-ink-2">{r.summary}</p>
+                    {r.notes.map((n) => (
+                      <p key={n} className="mt-0.5 text-[11.5px] leading-snug text-ink-3">
+                        {n}
+                      </p>
+                    ))}
+                    {r.kind !== "las" && r.text && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11.5px] text-ink-3">
+                        {r.kind === "error" ? "Read it as:" : "Wrong guess? Read as:"}
+                        {(["survey", "casing", "tops"] as const)
+                          .filter((k) => k !== r.kind)
+                          .map((k) => (
+                            <button key={k} type="button" onClick={() => reimport(r, k)} className="rounded-md px-1.5 py-0.5 font-medium text-ink-2 hover:bg-panel-3 hover:text-ink">
+                              {KIND_LABEL[k]}
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="mt-3 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11.5px] text-ink-3">
+              Templates:
+              {(Object.keys(TEMPLATES) as FileKind[]).map((k) => (
+                <button key={k} type="button" onClick={() => download(TEMPLATES[k].file, TEMPLATES[k].text())} className="rounded-md px-1.5 py-0.5 font-medium text-ink-2 hover:bg-panel-2 hover:text-ink">
+                  {KIND_LABEL[k]}
+                </button>
+              ))}
+            </div>
+          </Panel>
         </div>
 
         {/* ---------- survey data ---------- */}
@@ -202,6 +409,9 @@ export function WellPlotterApp() {
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="primary" onClick={() => setPasteOpen((v) => !v)}>
                   <ClipboardPaste size={14} /> Paste data
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()}>
+                  <FileUp size={14} /> Import file
                 </Button>
                 <Button size="sm" variant="secondary" onClick={exportCsv} disabled={stations.length === 0}>
                   <Download size={14} /> CSV
@@ -486,6 +696,17 @@ export function WellPlotterApp() {
         </Panel>
       </div>
 
+      {st.logs && (
+        <LogsPanel
+          logs={st.logs}
+          tracks={st.logTracks ?? defaultTracks(st.logs.curves)}
+          onTracks={(t) => set({ logTracks: t })}
+          onRemove={() => set({ logs: null, logTracks: [] })}
+          tops={tops.map((t) => ({ label: t.name, md: mdAtTvd(stations, t.tvd) })).filter((t) => Number.isFinite(t.md))}
+          shoes={casing.map((c) => ({ label: c.label, md: c.shoe }))}
+        />
+      )}
+
       <Panel title="Computed survey" subtitle="Minimum-curvature results used for the plots" bodyClassName="p-0">
         <div className="scroll-thin max-h-[440px] overflow-auto">
           <table className="w-full min-w-[900px] text-[12.5px]">
@@ -539,6 +760,70 @@ export function WellPlotterApp() {
         </div>
       </Panel>
     </div>
+  );
+}
+
+function LogsPanel({
+  logs,
+  tracks,
+  onTracks,
+  onRemove,
+  tops,
+  shoes,
+}: {
+  logs: LogSet;
+  tracks: string[];
+  onTracks: (t: string[]) => void;
+  onRemove: () => void;
+  tops: { label: string; md: number }[];
+  shoes: { label: string; md: number }[];
+}) {
+  const shown = tracks.map((m) => logs.curves.find((c) => c.mnem === m)).filter((c): c is NonNullable<typeof c> => !!c);
+  const toggle = (m: string) => onTracks(tracks.includes(m) ? tracks.filter((x) => x !== m) : [...tracks, m].slice(-6));
+  return (
+    <Panel
+      title={`Well logs: ${logs.well}`}
+      subtitle={[
+        logs.source,
+        logs.company,
+        logs.field,
+        `${logs.originalSamples.toLocaleString("en-US")} samples`,
+        `imported ${new Date(logs.importedAt).toLocaleDateString(undefined, { dateStyle: "medium" })}`,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      actions={
+        <Button size="sm" variant="ghost" onClick={onRemove}>
+          <Trash2 size={14} /> Remove logs
+        </Button>
+      }
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-[12px] text-ink-3">Tracks (up to 6):</span>
+        {logs.curves.map((c) => {
+          const on = tracks.includes(c.mnem);
+          return (
+            <button
+              key={c.mnem}
+              type="button"
+              aria-pressed={on}
+              title={c.desc || c.mnem}
+              onClick={() => toggle(c.mnem)}
+              className={cn("rounded-md border px-2 py-1 text-[12px] font-medium", on ? "border-accent bg-panel-2 text-ink" : "border-line text-ink-3 hover:text-ink")}
+            >
+              {c.mnem}
+              {c.unit && <span className="ml-1 font-normal text-ink-3">{c.unit}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {shown.length ? (
+        <LogTracks depth={logs.depth} curves={shown} tops={tops} shoes={shoes} height={760} />
+      ) : (
+        <p className="text-[13px] text-ink-3">Pick at least one curve to draw.</p>
+      )}
+      <p className="mt-2 text-[11.5px] text-ink-3">Formation tops (dashed) are placed at measured depth along the survey; triangles on the depth scale mark casing shoes.</p>
+    </Panel>
   );
 }
 
