@@ -138,6 +138,17 @@ export function ProjectsHub({
           and produce. Keep as many projects going as you like, leave any of them part-way and pick it up later, or look back at how
           a project stood on any day.
         </p>
+        {!demo && (
+          <Link
+            href="/training"
+            className="mt-4 flex w-fit max-w-2xl items-center gap-3 rounded-xl border border-white/12 bg-white/[0.05] px-3.5 py-2.5 text-[13px] text-white/80 backdrop-blur hover:border-[#ff7a33]/60 hover:bg-white/[0.08]"
+          >
+            <span className="rounded-md bg-[#ff7a33] px-2 py-0.5 text-[11px] font-bold tracking-wide text-[#160a03] uppercase">Training</span>
+            <span>
+              <span className="font-semibold text-white">Walk the rig, hazard hunt, kick drill.</span> First-person and scored, with results for your company workspace.
+            </span>
+          </Link>
+        )}
 
         <div className={cn("mt-6 grid gap-4", has && "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]")}>
           {has && (

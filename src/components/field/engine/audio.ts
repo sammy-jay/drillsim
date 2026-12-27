@@ -228,6 +228,21 @@ export class FieldAudio {
     src.stop(t0 + dur + 0.05);
   }
 
+  /** A boot on steel grating (metal) or on the gravel pad. */
+  step(metal: boolean) {
+    const k = 0.85 + Math.random() * 0.3;
+    if (metal) {
+      this.burst(0.07, { freq: 2600 * k, type: "bandpass", gain: 0.05, out: this.world });
+      this.tone(190 * k, 0.09, { type: "triangle", gain: 0.03, out: this.world });
+    } else this.burst(0.12, { freq: 900 * k, type: "lowpass", gain: 0.07, brown: true, out: this.world });
+  }
+
+  /** Two-tone well-control alarm on the driller's console. */
+  klaxon() {
+    this.tone(880, 0.32, { type: "square", gain: 0.045, out: this.ui });
+    this.tone(660, 0.32, { type: "square", gain: 0.045, at: 0.36, out: this.ui });
+  }
+
   click() {
     this.tone(1900, 0.035, { gain: 0.07, type: "triangle" });
   }

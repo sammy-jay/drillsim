@@ -16,6 +16,7 @@ import {
   type WellSummary,
   type WorkspaceSummary,
 } from "./types";
+import { RESULT_LIMITS, activityText, sanitizeResult, type ResultInput, type ResultView } from "@/lib/training/results";
 
 /*
  * Company workspaces in MongoDB. Every function that reads or changes a workspace takes the
@@ -26,6 +27,7 @@ import {
  *   workspaceInvites    { workspaceId, tokenHash, role, createdBy, createdAt, expiresAt, uses, revoked }
  *   workspaceWells      { workspaceId, name, field, rig, status, data, size, createdBy, updatedBy, updatedByName, … }
  *   workspaceActivity   { workspaceId, at, userId, userName, text }
+ *   workspaceResults    { workspaceId, userId, userName, at, scenario, score, passed, seconds, summary, parts, faults }
  */
 
 type WorkspaceDoc = { _id: ObjectId; name: string; createdBy: ObjectId; createdAt: Date; updatedAt: Date };
@@ -57,6 +59,7 @@ type WellDoc = {
   updatedAt: Date;
 };
 type ActivityDoc = { _id?: ObjectId; workspaceId: ObjectId; at: Date; userId: ObjectId; userName: string; text: string };
+type ResultDoc = ResultInput & { _id?: ObjectId; workspaceId: ObjectId; userId: ObjectId; userName: string; at: Date };
 
 export class WorkspaceError extends Error {}
 
@@ -70,6 +73,7 @@ async function cols() {
     invites: db.collection<InviteDoc>("workspaceInvites"),
     wells: db.collection<WellDoc>("workspaceWells"),
     activity: db.collection<ActivityDoc>("workspaceActivity"),
+    results: db.collection<ResultDoc>("workspaceResults"),
   };
 }
 
@@ -156,6 +160,7 @@ export async function deleteWorkspace(user: UserDoc, workspaceId: string) {
     c.wells.deleteMany({ workspaceId: r.id }),
     c.invites.deleteMany({ workspaceId: r.id }),
     c.activity.deleteMany({ workspaceId: r.id }),
+    c.results.deleteMany({ workspaceId: r.id }),
     c.members.deleteMany({ workspaceId: r.id }),
   ]);
   await c.ws.deleteOne({ _id: r.id });
@@ -394,4 +399,49 @@ export async function listActivity(user: UserDoc, workspaceId: string, limit = 8
   const r = await need(user, workspaceId);
   const list = await (await cols()).activity.find({ workspaceId: r.id }).sort({ at: -1 }).limit(limit).toArray();
   return list.map((a) => ({ at: a.at.toISOString(), userName: a.userName, text: a.text }));
+}
+
+/* ------------------------------------------------------------------ */
+/* Training results                                                    */
+/* ------------------------------------------------------------------ */
+
+/** Store a training result or a Field Life session. Any member may send their own. */
+export async function saveResult(user: UserDoc, workspaceId: string, raw: unknown) {
+  const r = await need(user, workspaceId);
+  const res = sanitizeResult(raw);
+  if (!res) throw new WorkspaceError("That result could not be read.");
+  const c = await cols();
+  const recent = await c.results.countDocuments({ workspaceId: r.id, userId: user._id, at: { $gt: new Date(Date.now() - 3600_000) } });
+  if (recent >= RESULT_LIMITS.perHour) throw new WorkspaceError("Too many results in the last hour. Try again later.");
+  const { insertedId } = await c.results.insertOne({ ...res, workspaceId: r.id, userId: user._id, userName: user.name, at: new Date() });
+  await log(r.id, user, activityText(res));
+  return insertedId.toHexString();
+}
+
+/** Owners and admins see everyone's results; members see their own. */
+export async function listResults(user: UserDoc, workspaceId: string): Promise<{ all: boolean; results: ResultView[] }> {
+  const r = await need(user, workspaceId);
+  const all = canManage(r.role);
+  const list = await (await cols()).results
+    .find(all ? { workspaceId: r.id } : { workspaceId: r.id, userId: user._id })
+    .sort({ at: -1 })
+    .limit(RESULT_LIMITS.list)
+    .toArray();
+  return {
+    all,
+    results: list.map((d) => ({
+      id: d._id.toHexString(),
+      at: d.at.toISOString(),
+      userId: d.userId.toHexString(),
+      userName: d.userName,
+      you: d.userId.equals(user._id),
+      scenario: d.scenario,
+      score: d.score,
+      passed: d.passed,
+      seconds: d.seconds,
+      summary: d.summary,
+      parts: d.parts ?? [],
+      faults: d.faults ?? [],
+    })),
+  };
 }

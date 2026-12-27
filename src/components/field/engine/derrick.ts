@@ -119,7 +119,27 @@ export type DrillSpec = {
   floorD: number;
   paint: THREE.Material;
   accent: THREE.Material;
+  /** Gaps in the side rails and windwalls where stairs land: side -1 left, 1 right. */
+  openings?: { side: 1 | -1; z: number; w: number }[];
 };
+
+/** Split the run [a, b] along z around the openings on one side. */
+function around(a: number, b: number, side: 1 | -1, open: DrillSpec["openings"] = []) {
+  let runs: [number, number][] = [[Math.min(a, b), Math.max(a, b)]];
+  for (const o of open.filter((x) => x.side === side)) {
+    const lo = o.z - o.w / 2;
+    const hi = o.z + o.w / 2;
+    runs = runs.flatMap(([p, q]): [number, number][] => {
+      if (hi <= p || lo >= q) return [[p, q]];
+      const parts: [number, number][] = [
+        [p, Math.max(p, lo)],
+        [Math.min(q, hi), q],
+      ];
+      return parts.filter(([u, v]) => v - u > 0.2);
+    });
+  }
+  return runs;
+}
 
 export class DrillPackage {
   /** Tower, hoisting gear and racked pipe: origin on the drill floor at the well centre. */
@@ -329,9 +349,17 @@ export class DrillPackage {
       f.box(ww, W / 2 - 1.5, 2.6, 0.06, s * (W / 4 + 0.75), 0, -D / 2 + 0.05);
       for (let k = 0.4; k < W / 2 - 1.5; k += 0.5) f.box(ww, 0.14, 2.6, 0.05, s * (1.5 + k), 0, -D / 2 + 0.1);
     }
-    f.box(ww, 0.06, 2.6, D * 0.45, -W / 2 + 0.05, 0, -D * 0.27);
-    f.rail([[-W / 2 + 0.1, 0, -D * 0.04], [-W / 2 + 0.1, 0, D / 2 - 0.1], [W / 2 - 2.2, 0, D / 2 - 0.1]]);
-    f.rail([[W / 2 - 0.1, 0, D / 2 - 0.1], [W / 2 - 0.1, 0, cz + 1.8]]);
+    const open = spec.openings;
+    for (const [a, b] of around(-D * 0.27 - D * 0.225, -D * 0.27 + D * 0.225, -1, open)) f.box(ww, 0.06, 2.6, b - a, -W / 2 + 0.05, 0, (a + b) / 2);
+    for (const [a, b] of around(-D * 0.04, D / 2 - 0.1, -1, open)) f.rail([[-W / 2 + 0.1, 0, a], [-W / 2 + 0.1, 0, b]]);
+    f.rail([[-W / 2 + 0.1, 0, D / 2 - 0.1], [W / 2 - 2.2, 0, D / 2 - 0.1]]);
+    for (const [a, b] of around(cz + 1.8, D / 2 - 0.1, 1, open)) f.rail([[W / 2 - 0.1, 0, b], [W / 2 - 0.1, 0, a]]);
+    // Self-closing safety gates at the stair landings, swung open.
+    for (const o of open ?? []) {
+      const x = o.side * (W / 2 - 0.1);
+      f.rod(YELLOW(), [x, 0.55, o.z - o.w / 2], [x - o.side * 0.75, 0.55, o.z - o.w / 2 - 0.1], 0.03, 5);
+      f.rod(YELLOW(), [x, 1.0, o.z - o.w / 2], [x - o.side * 0.75, 1.0, o.z - o.w / 2 - 0.1], 0.03, 5);
+    }
     // Manual tongs hanging from the tower.
     for (const s of [-1, 1]) {
       f.rod(RUBBER(), [s * 2.3, 1.2, 1.1], [s * 2.5, 12, 0.4], 0.015, 4);

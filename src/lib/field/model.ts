@@ -1325,7 +1325,8 @@ export function sppAt(s: FieldState, flow: number, mw = s.drill.mw) {
   return Math.pow(flow / 1000, 1.85) * 3200 * Math.pow(mw / 10, 0.8) * (0.6 + (0.4 * d.depth) / 9000) * Math.pow(12.25 / sec.hole, 0.8) * (1 - 0.3 * d.washout) * (d.status === "fish" && d.fish?.kind === "string" ? 0.55 : 1);
 }
 
-function shutInPressures(s: FieldState) {
+/** Stabilised shut-in drill-pipe and casing pressures for the current influx. */
+export function shutInPressures(s: FieldState) {
   const d = s.drill;
   const env = ENVS[s.env];
   const tvd = tvdAt(d) + env.waterDepthFt;

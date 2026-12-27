@@ -160,7 +160,7 @@ export class Build {
   }
 
   /** Crew member in coveralls and a hard hat, feet at (x, y, z). */
-  person(x: number, y: number, z: number, ry: number, suit: THREE.Material = ORANGE(), hat: THREE.Material = YELLOW(), pose: "stand" | "work" = "stand") {
+  person(x: number, y: number, z: number, ry: number, suit: THREE.Material = ORANGE(), hat: THREE.Material | null = YELLOW(), pose: "stand" | "work" = "stand") {
     return this.at(x, y, z, ry, () => {
       const skin = mat("#8a5a3c", { metal: 0, rough: 0.8 });
       const boot = mat("#1c1c1c", { metal: 0, rough: 0.9 });
@@ -176,8 +176,10 @@ export class Build {
         this.rod(suit, [s * 0.3, 1.12, reach * 0.5], [s * 0.24, pose === "work" ? 1.12 : 0.86, reach], 0.055, 6);
       }
       this.ball(skin, 0.12, 0, 1.6, 0, 1.15, 8);
-      this.ball(hat, 0.155, 0, 1.68, 0, 0.75, 9);
-      this.cyl(hat, 0.2, 0.025, 0, 1.66, 0.02, 0.2, 9);
+      if (hat) {
+        this.ball(hat, 0.155, 0, 1.68, 0, 0.75, 9);
+        this.cyl(hat, 0.2, 0.025, 0, 1.66, 0.02, 0.2, 9);
+      } else this.ball(mat("#2a1d14", { metal: 0, rough: 0.9 }), 0.125, 0, 1.64, -0.01, 0.7, 8);
     });
   }
 
@@ -330,6 +332,43 @@ function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D)
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
+}
+
+const signs = new Map<string, THREE.MeshStandardMaterial>();
+
+/**
+ * A painted site sign: a coloured board with a border and one to three lines of text. Shared
+ * and cached like `mat()`, so never dispose it.
+ */
+export function signMat(lines: string[], bg: string, fg = "#ffffff", w = 512, h = 256) {
+  const key = `${lines.join("|")}|${bg}|${fg}|${w}x${h}`;
+  let m = signs.get(key);
+  if (!m) {
+    const map = canvasTexture(w, h, (c) => {
+      c.fillStyle = bg;
+      c.fillRect(0, 0, w, h);
+      c.strokeStyle = fg;
+      c.lineWidth = h * 0.035;
+      c.strokeRect(h * 0.06, h * 0.06, w - h * 0.12, h - h * 0.12);
+      c.fillStyle = fg;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      const n = lines.length;
+      const size0 = (h * 0.6) / n;
+      lines.forEach((t, i) => {
+        let size = size0;
+        c.font = `700 ${size}px Arial, Helvetica, sans-serif`;
+        while (c.measureText(t).width > w * 0.84 && size > 10) {
+          size -= 2;
+          c.font = `700 ${size}px Arial, Helvetica, sans-serif`;
+        }
+        c.fillText(t, w / 2, h / 2 + (i - (n - 1) / 2) * size0 * 1.18);
+      });
+    });
+    m = new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.05 });
+    signs.set(key, m);
+  }
+  return m;
 }
 
 /** Rows of cabin windows. The lit panes glow through `emissiveIntensity`. */

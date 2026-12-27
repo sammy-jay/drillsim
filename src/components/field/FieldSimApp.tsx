@@ -19,6 +19,7 @@ import {
   Eye,
   EyeOff,
   Factory,
+  Footprints,
   Gauge,
   ImageDown,
   Keyboard,
@@ -51,6 +52,9 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { Compass as WalkCompass, Crosshair as WalkCrosshair, LookPrompt } from "@/components/training/WalkHud";
+import { sendResult, shareTarget } from "@/components/training/share";
+import { equip } from "@/lib/field/equipment";
 import {
   ENVS,
   PIT_BASE,
@@ -121,7 +125,7 @@ import {
 } from "@/lib/field/projects";
 import { useLocalStore } from "@/lib/localStore";
 import { cn } from "@/components/ui/Panel";
-import type { CameraId, World } from "./engine/World";
+import type { Aim, CameraId, World } from "./engine/World";
 import { FieldAudio, type Weather } from "./engine/audio";
 import { Glass, KillSheetView, LogPanel, MudLog, MudWindow, NodalChart, ProcessFlow, ProdChart, Readout, SeismicPanel } from "./hud";
 import { DragPanel, Section } from "./panels";
@@ -956,6 +960,8 @@ export function FieldSimApp({ demo = false }: { demo?: boolean } = {}) {
   const [cam, setCam] = useState<{ id: CameraId; n: number } | null>(null);
   const [panel, setPanel] = useState<"mission" | "instruments" | null>("mission");
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** First-person walk on the onshore location: what the crosshair rests on, the heading, mouse captured. */
+  const [walk, setWalk] = useState<{ aim: Aim | null; yaw: number; locked: boolean } | null>(null);
   const optsRef = useRef({ xray, night, labels, weatherSel, cinematic, preview, quality });
   const saveRef = useRef<() => void>(() => {});
 
@@ -1024,7 +1030,20 @@ export function FieldSimApp({ demo = false }: { demo?: boolean } = {}) {
     addActivity(sess.id, [
       { at: new Date().toISOString(), kind: "session", text: `Played ${playTime(sess.total)}${to > from ? ` · day ${from} → ${to}` : ""}`, stage: st.stage, sec: Math.round(sess.total) },
     ]);
-  }, [store]);
+    // The session also goes to the workspace chosen on the training page, for the instructor view.
+    if (!demo && shareTarget()) {
+      const stage = STAGES.find((x) => x.id === st.stage)?.title ?? st.stage;
+      void sendResult({
+        scenario: "field-session",
+        score: null,
+        passed: null,
+        seconds: sess.total,
+        summary: `${ENVS[st.env].name} · ${stage}${to > from ? ` · day ${from} → ${to}` : ` · day ${to}`}`,
+        parts: [],
+        faults: [],
+      });
+    }
+  }, [store, demo]);
 
   useEffect(() => {
     const id = window.setInterval(() => saveRef.current(), 15_000);
@@ -1063,6 +1082,8 @@ export function FieldSimApp({ demo = false }: { demo?: boolean } = {}) {
     let lastKey = "";
     let perf = 0;
     let lastJar = 0;
+    let walkClock = 0;
+    let steps = 0;
     import("./engine/World")
       .then(({ World }) => {
         if (cancelled) return;
@@ -1074,6 +1095,12 @@ export function FieldSimApp({ demo = false }: { demo?: boolean } = {}) {
         }
         world.opts = { ...optsRef.current, weather: optsRef.current.weatherSel ?? "clear" };
         worldRef.current = world;
+        // Clicking equipment while walking opens its page in the guide.
+        world.onWalkClick = (aim) => {
+          if (aim?.kind !== "equip" || !equip(aim.id)) return;
+          world?.unlockPointer();
+          window.dispatchEvent(new CustomEvent(EQUIP_EVENT, { detail: { id: aim.id } }));
+        };
         const loop = (now: number) => {
           const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
           last = now;
@@ -1124,6 +1151,17 @@ export function FieldSimApp({ demo = false }: { demo?: boolean } = {}) {
           w.opts = { xray: o.xray, night: o.night, labels: o.labels, cinematic: o.cinematic, preview: o.preview, quality: o.quality, weather: weatherNow };
           w.update(st, dt);
           audio.update(st, dt, w.listen(), o.night ? 1 : 0, weatherNow);
+          if (w.walking) {
+            if (w.steps !== steps) {
+              steps = w.steps;
+              audio.step((w.walkPose?.y ?? 0) > 0.7);
+            }
+            walkClock -= dt;
+            if (walkClock <= 0) {
+              walkClock = 0.1;
+              setWalk({ aim: w.aim, yaw: w.walkPose?.yaw ?? 0, locked: w.walkLocked });
+            }
+          }
           // Save on every milestone.
           const key = `${st.stage}|${Object.keys(st.done).length}|${st.task?.id ?? ""}|${st.paused}|${st.prod.ended}|${st.drill.casingSet}`;
           if (key !== lastKey) {
@@ -1169,12 +1207,27 @@ export function FieldSimApp({ demo = false }: { demo?: boolean } = {}) {
     setUi((prev) => ({ ...DEFAULT_UI, ...prev, muted: !(prev?.muted ?? false) }));
   }, [setUi, audio]);
 
+  const exitWalk = useCallback(() => {
+    const w = worldRef.current;
+    if (w?.walking) w.exitWalk(store.state);
+    setWalk(null);
+  }, [store]);
+
+  const enterWalk = useCallback(() => {
+    const w = worldRef.current;
+    if (!w || !w.enterWalk(store.state, "gate")) return;
+    w.lockPointer();
+    setGuideOpen(false);
+    setWalk({ aim: null, yaw: 0, locked: false });
+  }, [store]);
+
   const goCam = useCallback(
     (id: CameraId) => {
+      if (worldRef.current?.walking) exitWalk();
       worldRef.current?.goTo(id, store.state);
       setCam({ id, n: store.state.view.n });
     },
-    [store],
+    [store, exitWalk],
   );
 
   const toggleFull = useCallback(() => {
@@ -1204,10 +1257,11 @@ export function FieldSimApp({ demo = false }: { demo?: boolean } = {}) {
   }, []);
 
   const freshView = useCallback(() => {
+    exitWalk();
     setCam(null);
     setXray(null);
     setConfirmRestart(false);
-  }, []);
+  }, [exitWalk]);
 
   const openProject = useCallback(
     (id: string) => {
@@ -1347,6 +1401,11 @@ export function FieldSimApp({ demo = false }: { demo?: boolean } = {}) {
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) return;
       audio.unlock();
       const st = store.state;
+      // Walking: the keys move the walker. Q steps back out to the orbit camera.
+      if (worldRef.current?.walking && e.key !== "Escape") {
+        if (e.key.toLowerCase() === "q") exitWalk();
+        return;
+      }
       if (e.key === "Escape") {
         setHelp(false);
         setActivity(null);
@@ -1382,7 +1441,7 @@ export function FieldSimApp({ demo = false }: { demo?: boolean } = {}) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [store, goCam, toggleFull, cycleWeather, cycleQuality, toggleMute, screenshot, audio, guideOpen, closeGuide]);
+  }, [store, goCam, toggleFull, cycleWeather, cycleQuality, toggleMute, screenshot, audio, guideOpen, closeGuide, exitWalk]);
 
   const activeCam = cam && cam.n === s.view.n ? cam.id : s.view.id;
   const autoXray = activeCam !== "rig" && activeCam !== "facility";
@@ -1618,12 +1677,23 @@ export function FieldSimApp({ demo = false }: { demo?: boolean } = {}) {
               {CAMERAS.filter((c) => c.id !== "subsea" || env !== "onshore").map((c) => {
                 const Icon = c.icon;
                 return (
-                  <HudButton key={c.id} active={activeCam === c.id} title={`${c.label} (${c.key})`} onClick={() => goCam(c.id)}>
+                  <HudButton key={c.id} active={!walk && activeCam === c.id} title={`${c.label} (${c.key})`} onClick={() => goCam(c.id)}>
                     <Icon className="size-3.5" />
                     <span className="hidden 2xl:inline">{c.label}</span>
                   </HudButton>
                 );
               })}
+              {env === "onshore" && (
+                <HudButton
+                  active={!!walk}
+                  disabled={!walk && !s.done.movein}
+                  title={walk ? "Stop walking (Q)" : s.done.movein ? "Walk the location in first person" : "Walk the location once the rig has moved in"}
+                  onClick={walk ? exitWalk : enterWalk}
+                >
+                  <Footprints className="size-3.5" />
+                  <span className="hidden xl:inline">Walk</span>
+                </HudButton>
+              )}
               <div className="mx-1 h-5 w-px bg-white/15 max-sm:hidden" />
               <HudButton active={xrayOn} title="X-ray: open the cutaway (X)" onClick={() => setXray(!xrayOn)}>
                 {xrayOn ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
@@ -1698,6 +1768,18 @@ export function FieldSimApp({ demo = false }: { demo?: boolean } = {}) {
         </div>
       )}
 
+      {walk && s.started && (
+        <>
+          {walk.locked ? (
+            <WalkCrosshair label={walk.aim?.kind === "equip" ? (equip(walk.aim.id)?.name ?? null) : null} sub={walk.aim?.kind === "equip" && equip(walk.aim.id) ? "Click for the guide" : undefined} />
+          ) : (
+            !guideOpen && <LookPrompt text="Click the scene to look around · WASD to walk · Q to stop" />
+          )}
+          <div className="pointer-events-none absolute inset-x-0 top-16 z-10 hidden justify-center md:flex">
+            <WalkCompass yaw={walk.yaw} />
+          </div>
+        </>
+      )}
       {showHud && guideOpen && (
         <div className="pointer-events-none absolute inset-x-2 top-14 bottom-16 z-20 flex justify-end sm:right-3 sm:left-auto">
           <EquipGuide env={env} id={guideId} onId={openGuideItem} onClose={closeGuide} onShow={showInWorld} />

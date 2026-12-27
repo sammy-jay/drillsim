@@ -6,9 +6,10 @@ import { ArrowLeft, ChartSpline, FileUp, ScrollText } from "lucide-react";
 import { PageContainer, PageHeader, Panel } from "@/components/ui/Panel";
 import { Badge } from "@/components/ui/Stat";
 import { AuthFormSkeleton } from "@/components/account/AuthFormSkeleton";
+import { TrainingPanel } from "@/components/workspace/TrainingPanel";
 import { DeleteWell, DeleteWorkspaceForm, InviteForm, MemberControls, RenameForm, RevokeInvite, WellStatusSelect } from "@/components/workspace/WorkspaceForms";
 import { requireUserDoc } from "@/lib/auth/dal";
-import { getWorkspace, listActivity, listInvites, listMembers, listWells } from "@/lib/workspace/server";
+import { getWorkspace, listActivity, listInvites, listMembers, listResults, listWells } from "@/lib/workspace/server";
 import { ROLE_LABEL, canManage } from "@/lib/workspace/types";
 
 /**
@@ -41,11 +42,12 @@ async function Workspace({ params }: { params: PageProps<"/workspace/[id]">["par
   const ws = await getWorkspace(user, id);
   if (!ws) notFound();
   const manage = canManage(ws.role);
-  const [wells, members, activity, invites] = await Promise.all([
+  const [wells, members, activity, invites, training] = await Promise.all([
     listWells(user, id),
     listMembers(user, id),
     listActivity(user, id),
     manage ? listInvites(user, id) : Promise.resolve([]),
+    listResults(user, id),
   ]);
   const now = await requestTime();
 
@@ -133,6 +135,8 @@ async function Workspace({ params }: { params: PageProps<"/workspace/[id]">["par
               </div>
             )}
           </Panel>
+
+          <TrainingPanel results={training.results} all={training.all} people={members.map((m) => ({ userId: m.userId, name: m.name }))} ago={(iso) => ago(iso, now)} />
 
           <Panel title="Activity" subtitle="Who did what, most recent first." icon={<ScrollText size={15} />}>
             {days.length ? (

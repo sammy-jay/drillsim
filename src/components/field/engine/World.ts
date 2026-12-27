@@ -13,6 +13,7 @@ import { Post } from "./post";
 import { IDLE_VIEW, WellVisual, planLine } from "./well";
 import { clamp01, disposeTree, openEquip, seg, selectionRing, smooth } from "./kit";
 import { jarBlow, stringOps } from "@/lib/field/ops";
+import { Walker, voxelise, type VoxelGrid, type WalkSpot } from "./walk";
 
 export type CameraId = ViewId | "bit";
 
@@ -35,7 +36,15 @@ export type WorldOptions = {
 };
 
 /** Camera placement set from outside, e.g. a scripted fly-through. */
-export type Shot = { pos: THREE.Vector3; target: THREE.Vector3 };
+/**
+ * A held camera. `lift` moves the picture centre up by that fraction of the screen height, so a
+ * shot can frame its subject above a panel covering the bottom of the view; `fov` overrides the
+ * vertical field of view.
+ */
+export type Shot = { pos: THREE.Vector3; target: THREE.Vector3; near?: number; lift?: number; fov?: number };
+
+/** What the crosshair rests on while walking: a piece of equipment, or a hazard prop. */
+export type Aim = { kind: "equip" | "hazard"; id: string; dist: number };
 
 type Tween = { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; t: number; dur: number };
 
@@ -220,6 +229,15 @@ export class World {
   private pickPoint = new THREE.Object3D();
   private press: { x: number; y: number; t: number } | null = null;
   private unlisten: () => void = () => {};
+  /** First-person walking (onshore location only). */
+  private walker: Walker | null = null;
+  private grid: VoxelGrid | null = null;
+  private aimed: Aim | null = null;
+  private aimClock = 0;
+  /** Props added by a training scenario (hazards). They are walked around and can be aimed at. */
+  readonly extras = new THREE.Group();
+  /** Click while walking with the pointer locked. */
+  onWalkClick: ((aim: Aim | null) => void) | null = null;
   opts: WorldOptions = { xray: null, night: false, labels: true, weather: "clear", cinematic: false, preview: null, quality: "auto" };
 
   constructor(container: HTMLElement, env: Env) {
@@ -334,7 +352,7 @@ export class World {
     this.bitTag.userData = { equip: "bit", r: 5 };
     this.bhaTag.userData = { equip: "bha", r: 6 };
     for (const t of this.shoeTags) t.userData = { equip: "casing", r: 4 };
-    this.scene.add(this.bitTag, this.bhaTag, ...this.shoeTags, this.pickPoint, this.ring);
+    this.scene.add(this.bitTag, this.bhaTag, ...this.shoeTags, this.pickPoint, this.ring, this.extras);
     this.scene.traverse((o) => {
       if (o instanceof CSS2DObject && o.userData.range) this.lod.push(o);
     });
@@ -346,6 +364,11 @@ export class World {
       const p = this.press;
       this.press = null;
       if (!p || this.opts.interactive === false) return;
+      if (this.walker) {
+        if (this.walker.locked) this.onWalkClick?.(this.aimed);
+        else if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 6) this.walker.lock();
+        return;
+      }
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6 || performance.now() - p.t > 450) return;
       const id = this.pick(e.clientX, e.clientY);
       if (id) openEquip(id);
@@ -477,6 +500,169 @@ export class World {
   get stats() {
     return { ms: this.frameMs };
   }
+
+  /* ---------------------------- walking ---------------------------- */
+
+  get walking() {
+    return Boolean(this.walker);
+  }
+  /** Pointer captured for mouse look. */
+  get walkLocked() {
+    return this.walker?.locked ?? false;
+  }
+  /** What the crosshair rests on (updated a few times a second). */
+  get aim() {
+    return this.aimed;
+  }
+  /** Footsteps taken so far, for the footstep sound. */
+  get steps() {
+    return this.walker?.steps ?? 0;
+  }
+  /** Feet position and heading while walking: x, y, z, yaw. */
+  get walkPose() {
+    const w = this.walker;
+    return w ? { x: w.pos.x, y: w.pos.y, z: w.pos.z, yaw: w.yaw, moving: w.speed > 0.2 } : null;
+  }
+
+  /** Where the rig stands along the row of slots (scene x). */
+  rigX(s: FieldState) {
+    return this.slotX(s);
+  }
+
+  /** Named places to start from or jump to on the location. */
+  walkSpots(s: FieldState): WalkSpot[] {
+    if (this.env !== "onshore") return [];
+    const x0 = this.slotX(s);
+    const F = this.floorY;
+    // Each spot looks at something: heading and tilt follow from the target.
+    const at = (id: string, label: string, x: number, z: number, y: number | undefined, t: [number, number, number]): WalkSpot => {
+      const eye = (y ?? 0.3) + 1.68;
+      return { id, label, x, z, y, yaw: Math.atan2(-(t[0] - x), -(t[2] - z)), pitch: Math.atan2(t[1] - eye, Math.hypot(t[0] - x, t[2] - z)) };
+    };
+    return [
+      at("gate", "Location entrance", x0 + 24, 5.4, undefined, [x0 + 4, 6, -1]),
+      at("floor", "Drill floor", x0 + 3.6, 4.6, F, [x0, F + 1, 0]),
+      at("cabin", "Driller's position", x0 + 3.5, -2.2, F, [x0, F + 1.6, 0.6]),
+      at("pits", "Mud pits & shakers", 47.2, -3.9, 2.9, [38, 3.6, -4.3]),
+      at("pumps", "Mud pumps", 34, -24.5, undefined, [40, 1.4, -20]),
+      at("choke", "Choke manifold", 24.5, -8.2, undefined, [28, 1.2, -11.5]),
+      at("koomey", "BOP accumulator", -22, -5.5, undefined, [-26, 1.2, -8]),
+      at("pipe", "Pipe racks & catwalk", x0 + 3.2, -31, undefined, [x0 + 5.8, 1.4, -22.5]),
+    ];
+  }
+
+  /** Build the walkable grid from the scene as it stands now. */
+  private buildGrid() {
+    const t0 = performance.now();
+    const skip = (o: THREE.Object3D) => (o as THREE.Mesh).material instanceof THREE.ShaderMaterial;
+    this.grid = voxelise([this.rig.root, this.facility.group, this.extras], { x0: -64, x1: 64, z0: -98, z1: 10, y0: -3, y1: 14.5 }, skip);
+    return performance.now() - t0;
+  }
+
+  /** Step into the scene at human scale. Returns false off the onshore location. */
+  enterWalk(s: FieldState, spot = "gate") {
+    if (this.env !== "onshore") return false;
+    const ms = this.buildGrid();
+    this.walker?.dispose();
+    this.walker = new Walker(this.grid!, this.renderer.domElement);
+    // A wider view at eye level, closer to what a person takes in.
+    this.camera.fov = 62;
+    this.camera.updateProjectionMatrix();
+    const sp = this.walkSpots(s).find((x) => x.id === spot) ?? this.walkSpots(s)[0];
+    this.walker.place(sp);
+    this.tween = null;
+    this.follow = null;
+    this.shot = null;
+    this.select(null);
+    this.controls.enabled = false;
+    void ms;
+    return true;
+  }
+
+  /** Re-read the scene (after props were added or moved) without moving the walker. */
+  refreshWalk() {
+    if (!this.walker) return;
+    this.buildGrid();
+    const w = this.walker;
+    const pose = { id: "here", label: "", x: w.pos.x, z: w.pos.z, y: w.pos.y, yaw: w.yaw, pitch: w.pitch };
+    w.dispose();
+    this.walker = new Walker(this.grid!, this.renderer.domElement);
+    this.walker.place(pose);
+  }
+
+  walkTo(s: FieldState, spot: string) {
+    const sp = this.walkSpots(s).find((x) => x.id === spot);
+    if (sp && this.walker) this.walker.place(sp);
+  }
+
+  /** Capture the mouse for looking around (needs a click or key press). */
+  lockPointer() {
+    this.walker?.lock();
+  }
+  unlockPointer() {
+    this.walker?.unlock();
+  }
+
+  /** Back to the orbit camera, looking at where the walker was. */
+  exitWalk(s: FieldState) {
+    const w = this.walker;
+    if (!w) return;
+    const p = w.pos.clone();
+    w.dispose();
+    this.walker = null;
+    this.aimed = null;
+    this.camera.fov = 48;
+    this.camera.updateProjectionMatrix();
+    this.controls.enabled = this.opts.interactive !== false;
+    this.mode = "rig";
+    this.camera.position.set(p.x + 26, p.y + 14, p.z + 30);
+    this.controls.target.copy(p).setY(p.y + 2);
+    void s;
+  }
+
+  /** The nearest hazard prop or equipment anchor to what the crosshair hits, within reach. */
+  private findAim(): Aim | null {
+    const ray = new THREE.Raycaster();
+    ray.far = 16;
+    ray.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+    const roots = [this.extras, this.rig.root, this.facility.group];
+    const hits = ray.intersectObjects(roots, true).filter((h) => (h.object as THREE.Mesh).isMesh && World.shown(h.object));
+    const cam = this.camera.position;
+    const dir = ray.ray.direction;
+    const w = new THREE.Vector3();
+    // Hazard props: aimed when the ray passes close to the anchor, even through a gap.
+    let best = null as Aim | null;
+    let bestScore = 1;
+    this.extras.traverse((o) => {
+      const id = o.userData.hazard as string | undefined;
+      if (!id || !World.shown(o)) return;
+      o.getWorldPosition(w);
+      const along = w.clone().sub(cam).dot(dir);
+      if (along < 0.3 || along > 14) return;
+      const off = w.clone().sub(cam).addScaledVector(dir, -along).length();
+      const sc = off / ((o.userData.r as number) ?? 1);
+      // Something solid in front of it hides it.
+      if (hits.length && hits[0].distance < along - (o.userData.r ?? 1) - 0.6) return;
+      if (sc < bestScore) {
+        bestScore = sc;
+        best = { kind: "hazard", id, dist: along };
+      }
+    });
+    if (best) return best;
+    if (!hits.length) return null;
+    const h = hits[0];
+    let pick: THREE.Object3D | null = null;
+    let score = 1;
+    for (const a of this.anchors()) {
+      const d = a.getWorldPosition(w).distanceTo(h.point) / Math.min(a.userData.r as number, 5);
+      if (d < score) {
+        score = d;
+        pick = a;
+      }
+    }
+    return pick ? { kind: "equip", id: pick.userData.equip as string, dist: h.distance } : null;
+  }
+
 
   /** True once the scene has everything it needs to draw (until then frames only advance the state). */
   get ready() {
@@ -792,7 +978,7 @@ export class World {
 
     // X-ray (cutaway open) — automatic in subsurface views.
     const auto = this.mode === "section" || this.mode === "bit" || this.mode === "survey" || this.mode === "subsea" || this.mode === "overview";
-    const want = (this.opts.xray ?? auto) ? 1 : 0;
+    const want = !this.walker && (this.opts.xray ?? auto) ? 1 : 0;
     this.xk += (want - this.xk) * Math.min(1, dt * 3);
     const xk = this.xk;
     const patchMat = this.earth.patch.material as THREE.MeshStandardMaterial;
@@ -1003,8 +1189,22 @@ export class World {
         this.follow.add(step);
       }
     }
-    this.controls.enabled = this.opts.interactive !== false;
-    if (this.shot) {
+    this.controls.enabled = this.opts.interactive !== false && !this.walker;
+    if (this.walker) {
+      const wk = this.walker;
+      this.tween = null;
+      this.follow = null;
+      this.controls.autoRotate = false;
+      wk.update(dt, true);
+      wk.eye(this.camera.position);
+      this.camera.rotation.set(wk.pitch, wk.yaw, 0, "YXZ");
+      this.controls.target.copy(this.camera.position).add(wk.look3(new THREE.Vector3()).multiplyScalar(6));
+      this.aimClock -= dt;
+      if (this.aimClock <= 0) {
+        this.aimClock = 0.15;
+        this.aimed = this.findAim();
+      }
+    } else if (this.shot) {
       this.tween = null;
       this.follow = null;
       this.controls.autoRotate = false;
@@ -1018,10 +1218,25 @@ export class World {
     }
     // Keep shadows sharp: the shadow map covers only what the camera is looking at.
     const dist = this.camera.position.distanceTo(this.controls.target);
-    const near = THREE.MathUtils.clamp(dist * 0.015, 0.25, 8);
+    const near = this.walker ? 0.06 : this.shot?.near ?? THREE.MathUtils.clamp(dist * 0.015, 0.25, 8);
     if (Math.abs(near - this.camera.near) > near * 0.15) {
       this.camera.near = near;
       this.camera.updateProjectionMatrix();
+    }
+    const fov = this.walker ? 62 : this.shot?.fov ?? 48;
+    if (this.camera.fov !== fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    // Off-centre projection: shifts the image without turning the camera.
+    const lift = this.walker ? 0 : -2 * (this.shot?.lift ?? 0);
+    const pm = this.camera.projectionMatrix;
+    if (pm.elements[9] !== lift) {
+      this.camera.updateProjectionMatrix();
+      if (lift) {
+        pm.elements[9] = lift;
+        this.camera.projectionMatrixInverse.copy(pm).invert();
+      }
     }
     const R0 = THREE.MathUtils.clamp(dist * 0.85, 45, 300);
     const cam = this.sun.shadow.camera;
@@ -1070,7 +1285,7 @@ export class World {
     const ready = this.ready;
     if (ready) this.draw(dt);
     this.camera.position.sub(shake);
-    const showLabels = this.opts.labels && s.started && ready;
+    const showLabels = this.opts.labels && s.started && ready && !this.walker && !this.shot?.near;
     this.labelRenderer.domElement.style.display = showLabels ? "" : "none";
     if (showLabels) {
       // Fade labels by distance before drawing them: plant names from afar, small tools only up close.
@@ -1100,6 +1315,7 @@ export class World {
   }
 
   dispose() {
+    this.walker?.dispose();
     this.unlisten();
     this.resizeObs.disconnect();
     this.controls.dispose();

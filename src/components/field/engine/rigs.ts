@@ -25,6 +25,7 @@ import {
   lifeboat,
   mudPump,
   shaker,
+  signMat,
   subseaBop,
   windowWall,
 } from "./parts";
@@ -102,6 +103,48 @@ function pipesOnRack(b: Build, m: THREE.Material, x: number, y: number, z: numbe
       b.hcyl(m, r, len, px, py, z, "z", 8);
       b.hcyl(STEEL(), r * 1.28, 0.35, px, py, z + len / 2 - 0.2, "z", 8);
     }
+}
+
+/* ----- site safety furniture ----- */
+
+/** Fire point: red post with a sign and a dry-powder extinguisher on its bracket. Faces +z. */
+function firePoint(b: Build, x: number, y: number, z: number, ry = 0) {
+  b.at(x, y, z, ry, () => {
+    b.rod(RED(), [0, 0, 0], [0, 1.85, 0], 0.045, 8);
+    b.box(signMat(["FIRE", "EXTINGUISHER"], "#c62828"), 0.5, 0.3, 0.025, 0, 1.55, 0.05);
+    b.box(DARK(), 0.2, 0.05, 0.14, 0, 0.55, 0.08);
+    b.cyl(RED(), 0.085, 0.55, 0, 0.6, 0.15, 0.085, 12);
+    b.cyl(DARK(), 0.028, 0.08, 0, 1.15, 0.15, 0.028, 8);
+    b.box(DARK(), 0.15, 0.025, 0.04, 0.03, 1.23, 0.15);
+    b.box(WHITE(), 0.12, 0.16, 0.005, 0, 0.82, 0.236);
+    b.pipe(RUBBER(), [[0.05, 1.18, 0.15], [0.14, 1.05, 0.2], [0.12, 0.75, 0.24]], 0.012, 5);
+  });
+}
+
+/** Plumbed emergency shower and eyewash with its sign. Faces +z. */
+function eyewash(b: Build, x: number, y: number, z: number, ry = 0) {
+  const green = mat("#1f8a4c", { metal: 0.4, rough: 0.45 });
+  const yel = mat("#e9c21b", { metal: 0.2, rough: 0.4 });
+  b.at(x, y, z, ry, () => {
+    b.box(green, 0.5, 0.06, 0.5, 0, 0, 0);
+    b.rod(green, [0, 0, 0], [0, 2.35, 0], 0.04, 8);
+    b.rod(green, [0, 2.3, 0], [0, 2.3, 0.5], 0.03, 6);
+    b.cyl(yel, 0.22, 0.08, 0, 2.18, 0.55, 0.12, 16);
+    b.rod(green, [0, 0.95, 0], [0, 0.95, 0.32], 0.03, 6);
+    b.cyl(yel, 0.1, 0.1, 0, 0.92, 0.38, 0.2, 16);
+    b.rod(STEEL(), [0.05, 2.25, 0.4], [0.05, 1.5, 0.4], 0.008, 4);
+    b.box(yel, 0.05, 0.12, 0.05, 0.05, 1.42, 0.4);
+    b.box(signMat(["EMERGENCY", "SHOWER & EYEWASH"], "#1f8a4c"), 0.6, 0.32, 0.025, 0, 2.48, 0);
+  });
+}
+
+/** A sign board on two posts. Faces +z. */
+function signBoard(b: Build, lines: string[], bg: string, x: number, z: number, ry = 0, w = 1.6, h = 0.8, fg = "#ffffff") {
+  const post = mat("#8c9094", { metal: 0.6 });
+  b.at(x, 0, z, ry, () => {
+    for (const s of [-1, 1]) b.rod(post, [s * w * 0.4, 0, -0.03], [s * w * 0.4, 1.2 + h, -0.03], 0.035, 6);
+    b.box(signMat(lines, bg, fg, 512, Math.round((512 * h) / w)), w, h, 0.03, 0, 1.2, 0);
+  });
 }
 
 export function makeTruck(cargo: "flat" | "tank" | "box" = "flat", color = C.white) {
@@ -229,14 +272,26 @@ export function makeLandRig(): Rig {
     0,
     pkg,
   );
-  const spec = { kind: "mast" as const, height: 44, floorW: 15, floorD: 13, paint: mat("#dcddd8", { metal: 0.35, rough: 0.45 }), accent: mat(C.orange, { metal: 0.4, rough: 0.45 }) };
+  const spec = {
+    kind: "mast" as const,
+    height: 44,
+    floorW: 15,
+    floorD: 13,
+    paint: mat("#dcddd8", { metal: 0.35, rough: 0.45 }),
+    accent: mat(C.orange, { metal: 0.4, rough: 0.45 }),
+    // Where the two stairways land.
+    openings: [
+      { side: 1 as const, z: 3.2, w: 1.6 },
+      { side: -1 as const, z: 3.6, w: 1.5 },
+    ],
+  };
   const drill = new DrillPackage(spec, lights);
   add(drill.floor, 0.12, 0, FLOOR, 0, pkg);
   add(
     make((b) => {
       // Stairs to the floor, V-door ramp, catwalk and pipe racks on both sides.
-      b.stairs([15.4, 0, 3.2], [7.6, FLOOR - 0.3, 3.2], 1.2);
-      b.stairs([-15.4, 0, -4.6], [-7.6, FLOOR - 0.3, -4.6], 1.1);
+      b.stairs([19, 0, 3.2], [7.6, FLOOR - 0.3, 3.2], 1.2);
+      b.stairs([-19, 0, 3.6], [-7.6, FLOOR - 0.3, 3.6], 1.1);
       b.beam(DARK(), [-0.9, FLOOR - 0.4, -6.6], [-0.9, 1.6, -15], 0.3);
       b.beam(DARK(), [0.9, FLOOR - 0.4, -6.6], [0.9, 1.6, -15], 0.3);
       for (let k = 0; k <= 12; k++) {
@@ -259,6 +314,32 @@ export function makeLandRig(): Rig {
       b.person(1.9, 0, -16.5, 2.6, ORANGE(), YELLOW());
       b.person(-2.2, 0, -30, 0.6, ORANGE(), RED(), "work");
       b.person(9, 0, 7.6, -2.4, mat("#25476f", { metal: 0, rough: 0.8 }), WHITE());
+      // Fire points at the foot of both stairways.
+      firePoint(b, 20.5, 0, 4.4);
+      firePoint(b, -20.4, 0, 2.3);
+    }),
+    0.3,
+    0,
+    0.3,
+    0,
+    pkg,
+  );
+  const escape = add(
+    make((b) => {
+      // Derrickman's escape line: from the mast above the racking board, sagging down to a
+      // ground anchor well clear of the rig, with the trolley parked at the top.
+      const top: [number, number, number] = [-2.7, FLOOR + 26.4, -2.6];
+      const end: [number, number, number] = [-20, 1.1, -42];
+      const line: [number, number, number][] = [];
+      for (let k = 0; k <= 16; k++) {
+        const u = k / 16;
+        line.push([top[0] + (end[0] - top[0]) * u, top[1] + (end[1] - top[1]) * u - 2.2 * 4 * u * (1 - u), top[2] + (end[2] - top[2]) * u]);
+      }
+      b.pipe(DARK(), line, 0.018, 4);
+      b.box(YELLOW(), 0.25, 0.3, 0.18, top[0] - 0.4, top[1] - 0.55, top[2] - 0.5);
+      b.box(mat("#8f8d86", { metal: 0, rough: 0.95 }), 1.4, 0.8, 1.4, end[0], 0, end[2]);
+      b.rod(STEEL(), [end[0], 0.8, end[2]], end, 0.05, 6);
+      b.box(signMat(["ESCAPE LINE", "KEEP CLEAR"], "#f1c40f", "#1a1a1a"), 0.8, 0.4, 0.03, end[0], 0.85, end[2] + 0.72);
     }),
     0.3,
     0,
@@ -379,6 +460,11 @@ export function makeLandRig(): Rig {
       for (let k = 0; k <= n; k++) b.rod(post, [ax + ((cx - ax) * k) / n, 0, az + ((cz - az) * k) / n], [ax + ((cx - ax) * k) / n, 1.8, az + ((cz - az) * k) / n], 0.05, 5);
       for (const y of [0.4, 1.1, 1.8]) b.rod(post, [ax, y, az], [cx, y, cz], 0.025, 4);
     }
+    // Muster point and the PPE sign at the way in, an emergency shower and eyewash by the pits.
+    signBoard(b, ["MUSTER POINT", "ASSEMBLY AREA"], "#1f8a4c", 31, 2.6, 0, 1.6, 1.1);
+    signBoard(b, ["PPE REQUIRED", "HARD HAT · BOOTS · GLASSES", "COVERALLS · GLOVES"], "#1d5fa8", 27.4, 3.3, 0, 1.5, 0.9);
+    signBoard(b, ["NO SMOKING", "NO NAKED FLAMES"], "#c62828", 38.5, -1.6, 0, 1.1, 0.55);
+    eyewash(b, 46.4, 0, -1.2);
     b.rod(WHITE(), [54, 0, -4], [54, 8, -4], 0.07);
     b.geo(mat("#e8541a", { metal: 0, rough: 0.8 }), new THREE.CylinderGeometry(0.2, 0.5, 2.6, 12).rotateZ(Math.PI / 2 - 0.25), 55.4, 7.6, -4);
   }), 0.88);
@@ -536,6 +622,8 @@ export function makeLandRig(): Rig {
       pkg.position.set(x0, moving ? Math.abs(Math.sin(a.t * 4)) * 0.25 : 0, 0);
       const raised = smooth(a.p("mast")) * (1 - smooth(seg(down, 0, 0.3)));
       pivot.rotation.x = (-Math.PI / 2 + 0.07) * (1 - raised);
+      // The escape line is rigged once the mast is up.
+      escape.visible &&= raised > 0.995;
       const bopP = a.p("bop");
       bop.visible = bopP > 0 && !a.done("tree");
       bop.position.y = 0.1 + 9 * (1 - smooth(bopP));
