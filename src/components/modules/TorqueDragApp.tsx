@@ -1,25 +1,26 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { XYChart, type ChartSeries } from "@/components/charts/XYChart";
 import { FieldGrid, NumberField, Segmented } from "@/components/ui/fields";
 import { Panel, SectionLabel } from "@/components/ui/Panel";
 import { Badge, Callout, Stat, StatGrid } from "@/components/ui/Stat";
 import { planWell, type PlanType } from "@/lib/calc/trajectory";
 import { broomstick, surfaceLoads, type TDComponent, type TDInput } from "@/lib/calc/torqueDrag";
+import { useSaved } from "@/lib/saved";
 import { fmt } from "@/lib/format";
 
 const FFS = [0.15, 0.25, 0.35];
 const DASH = ["2 4", "", "8 5"];
 
 export function TorqueDragApp() {
-  const [path, setPath] = useState({ type: "horizontal" as PlanType, kop: 7200, bur: 8, targetTvd: 9000, targetDisp: 3500, lateral: 3000 });
-  const [str, setStr] = useState<TDComponent[]>([
+  const [path, setPath] = useSaved("torque-drag", "path", { type: "horizontal" as PlanType, kop: 7200, bur: 8, targetTvd: 9000, targetDisp: 3500, lateral: 3000 });
+  const [str, setStr] = useSaved<TDComponent[]>("torque-drag", "str", [
     { name: '5" DP 19.5# S-135', od: 5, id_: 4.276, tjOd: 6.625, weight: 22.6, length: 0 },
     { name: '5" HWDP', od: 5, id_: 3.0, tjOd: 6.5, weight: 49.3, length: 450 },
     { name: '6-3/4" BHA', od: 6.75, id_: 2.8125, tjOd: 6.75, weight: 100, length: 150 },
   ]);
-  const [env, setEnv] = useState({
+  const [env, setEnv] = useSaved("torque-drag", "env", {
     mw: 10.0,
     ffCased: 0.2,
     ffOpen: 0.3,
@@ -32,7 +33,7 @@ export function TorqueDragApp() {
     mut: 32,
     tensile: 560,
   });
-  const [chart, setChart] = useState<"broom" | "force" | "torque">("broom");
+  const [chart, setChart] = useSaved<"broom" | "force" | "torque">("torque-drag", "chart", "broom");
 
   const plan = useMemo(
     () =>

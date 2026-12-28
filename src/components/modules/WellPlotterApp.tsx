@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardPaste, Download, FileUp, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { LogTracks } from "@/components/charts/LogTracks";
 import { PlotterShare, fetchSharedWell, type WellLink } from "@/components/workspace/PlotterShare";
@@ -17,6 +17,7 @@ import { MAX_FILE_BYTES, TEMPLATES, defaultTracks, readWellFile, type FileKind, 
 import { planWell } from "@/lib/calc/trajectory";
 import { fmt, gauss, rng } from "@/lib/format";
 import { useLocalStore } from "@/lib/localStore";
+import { resetSaved, touchSaved, useOnReset, useSaved } from "@/lib/saved";
 
 /** The well on screen (see SharedWellData), plus the workspace copy it is linked to, if any. */
 type PlotState = SharedWellData & { linked?: WellLink | null };
@@ -129,12 +130,21 @@ const num = (s: string) => {
 };
 
 export function WellPlotterApp() {
-  const [st, setSt] = useLocalStore<PlotState>(STORE_KEY, DEFAULT_STATE);
+  const [st, setPlot] = useLocalStore<PlotState>(STORE_KEY, DEFAULT_STATE);
+  // Every change stamps the tool's save time; the save bar's reset puts the plot back too.
+  const setSt = useCallback(
+    (next: PlotState | ((prev: PlotState) => PlotState)) => {
+      setPlot(next);
+      touchSaved("well-plot");
+    },
+    [setPlot],
+  );
+  useOnReset("well-plot", useCallback(() => setPlot(DEFAULT_STATE), [setPlot]));
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [pasteMsg, setPasteMsg] = useState<string | null>(null);
-  const [view, setView] = useState<"plan" | "3d" | "inc" | "dls">("plan");
-  const [trueScale, setTrueScale] = useState(true);
+  const [view, setView] = useSaved<"plan" | "3d" | "inc" | "dls">("well-plot", "view", "plan");
+  const [trueScale, setTrueScale] = useSaved("well-plot", "trueScale", true);
   const [reports, setReports] = useState<ImportReport[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -450,7 +460,7 @@ export function WellPlotterApp() {
                 Full survey listing (with a QC error)
               </Button>
               <span className="mx-1 h-4 w-px bg-line" />
-              <Button size="sm" variant="ghost" onClick={() => setSt(DEFAULT_STATE)}>
+              <Button size="sm" variant="ghost" onClick={() => resetSaved("well-plot")}>
                 <RotateCcw size={14} /> Reset all
               </Button>
               <Button size="sm" variant="ghost" onClick={() => set({ rows: [{ md: "0", inc: "0", azi: "0", tvd: "", vs: "", ns: "", ew: "" }] })}>

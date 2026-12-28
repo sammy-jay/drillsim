@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Shuffle } from "lucide-react";
 import { XYChart } from "@/components/charts/XYChart";
 import { Button, FieldGrid, NumberField } from "@/components/ui/fields";
@@ -8,12 +8,13 @@ import { Panel, SectionLabel } from "@/components/ui/Panel";
 import { DataTable, Stat, StatGrid } from "@/components/ui/Stat";
 import { LabelWithUnit } from "@/components/ui/Unit";
 import { porePressureModel, type CasingSeat, type PPInput } from "@/lib/calc/porePressure";
+import { useSaved } from "@/lib/saved";
 import { fmt } from "@/lib/format";
 
 const SIZE_W: Record<string, number> = { '30"': 30, '20"': 20, '13-3/8"': 13.375, '9-5/8"': 9.625, '7"': 7 };
 
 export function PorePressureApp() {
-  const [inp, setInp] = useState<PPInput>({
+  const [inp, setInp] = useSaved<PPInput>("pore-pressure", "inp", {
     td: 14000,
     step: 20,
     onset: 9000,

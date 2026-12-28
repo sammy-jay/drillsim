@@ -9,6 +9,7 @@ import { Callout, KV, Stat, StatGrid } from "@/components/ui/Stat";
 import { cementTrain, cementVolumes, type CementCell, type CementInput, type Fluid } from "@/lib/calc/cementing";
 import { fmt, fmtDuration } from "@/lib/format";
 import { useAnimationLoop } from "@/lib/hooks";
+import { useSaved } from "@/lib/saved";
 
 const FLUID: Record<Fluid, { label: string; color: string }> = {
   mud: { label: "Drilling mud", color: "color-mix(in oklab, var(--ink-3) 38%, var(--panel-2))" },
@@ -19,7 +20,7 @@ const FLUID: Record<Fluid, { label: string; color: string }> = {
 };
 
 export function CementingApp() {
-  const [c, setC] = useState<CementInput>({
+  const [c, setC] = useSaved<CementInput>("cementing", "c", {
     shoe: 7500,
     casingOd: 9.625,
     casingId: 8.681,

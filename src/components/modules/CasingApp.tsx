@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { XYChart } from "@/components/charts/XYChart";
 import { FieldGrid, NumberField, Segmented, SelectField, Toggle } from "@/components/ui/fields";
 import { Panel, SectionLabel } from "@/components/ui/Panel";
 import { Badge, Callout, Stat, StatGrid } from "@/components/ui/Stat";
 import { biaxialCollapse, CASING_CATALOG, CASING_SIZES, evaluateGrade, type CasingInput } from "@/lib/calc/casing";
+import { useSaved } from "@/lib/saved";
 import { fmt } from "@/lib/format";
 
 const SIZE_DEFAULTS: Record<string, Partial<CasingInput>> = {
@@ -16,7 +17,7 @@ const SIZE_DEFAULTS: Record<string, Partial<CasingInput>> = {
 };
 
 export function CasingApp() {
-  const [inp, setInp] = useState<CasingInput>({
+  const [inp, setInp] = useSaved<CasingInput>("casing", "inp", {
     size: '9-5/8"',
     depth: 7500,
     mwSet: 10.5,
@@ -34,7 +35,7 @@ export function CasingApp() {
     overpull: 100,
     biaxial: true,
   });
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useSaved<string | null>("casing", "picked", null);
   const set = (p: Partial<CasingInput>) => setInp((x) => ({ ...x, ...p }));
 
   const evals = useMemo(

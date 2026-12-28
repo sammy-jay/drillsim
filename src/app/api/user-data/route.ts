@@ -2,7 +2,7 @@ import { getCurrentUserDoc } from "@/lib/auth/dal";
 import { getDb } from "@/lib/mongodb";
 import { LEARN_KEY, mergeLearn, sanitizeLearn } from "@/lib/learn/state";
 import { FIELD_INDEX_KEY, mergeIndex, readIndex } from "@/lib/field/projectIndex";
-import { MAX_PROJECT_KEYS, MAX_SYNC_BYTES, PROJECT_KEY_RE, SYNC_KEYS, isProjectKey, isSyncKey, type SyncKey } from "@/lib/sync/keys";
+import { MAX_PROJECT_KEYS, MAX_SYNC_BYTES, PROJECT_KEY_RE, SYNC_KEYS, isEngKey, isProjectKey, isSyncKey, type SyncKey } from "@/lib/sync/keys";
 import type { ObjectId } from "mongodb";
 
 /*
@@ -79,7 +79,7 @@ async function save(request: Request) {
       value = mergeIndex(readIndex(incoming), readIndex(existing?.value));
     } else if (key === "drillsim.ddr.v1" && !Array.isArray(incoming)) {
       continue;
-    } else if (key === "drillsim.field.v1" && (typeof incoming !== "object" || incoming === null || Array.isArray(incoming))) {
+    } else if ((key === "drillsim.field.v1" || isEngKey(key)) && (typeof incoming !== "object" || incoming === null || Array.isArray(incoming))) {
       continue;
     }
     await col.updateOne({ userId: user._id, key }, { $set: { value, updatedAt: now } }, { upsert: true });

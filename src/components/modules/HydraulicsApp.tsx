@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Minus, Plus } from "lucide-react";
 import { XYChart } from "@/components/charts/XYChart";
 import { FieldGrid, NumberField, SelectField } from "@/components/ui/fields";
@@ -19,20 +19,21 @@ import {
   type HydraulicsInput,
   type Rheology,
 } from "@/lib/calc/hydraulics";
+import { useSaved } from "@/lib/saved";
 import { fmt } from "@/lib/format";
 
 export function HydraulicsApp() {
-  const [mw, setMw] = useState(10.5);
-  const [rh, setRh] = useState<Rheology>(DEFAULT_RHEOLOGY);
-  const [q, setQ] = useState(500);
-  const [pMax, setPMax] = useState(4000);
-  const [qRange, setQRange] = useState({ min: 300, max: 800 });
-  const [surf, setSurf] = useState<string>("2");
-  const [well, setWell] = useState({ depth: 10000, tvd: 10000, shoe: 7500, casingId: 8.681, hole: 8.5 });
-  const [str, setStr] = useState(DEFAULT_WELL.string.map((c) => ({ ...c })));
-  const [nozzles, setNozzles] = useState<number[]>([12, 12, 12]);
-  const [motor, setMotor] = useState(0);
-  const [minAv, setMinAv] = useState(120);
+  const [mw, setMw] = useSaved("hydraulics", "mw", 10.5);
+  const [rh, setRh] = useSaved<Rheology>("hydraulics", "rh", DEFAULT_RHEOLOGY);
+  const [q, setQ] = useSaved("hydraulics", "q", 500);
+  const [pMax, setPMax] = useSaved("hydraulics", "pMax", 4000);
+  const [qRange, setQRange] = useSaved("hydraulics", "qRange", { min: 300, max: 800 });
+  const [surf, setSurf] = useSaved<string>("hydraulics", "surf", "2");
+  const [well, setWell] = useSaved("hydraulics", "well", { depth: 10000, tvd: 10000, shoe: 7500, casingId: 8.681, hole: 8.5 });
+  const [str, setStr] = useSaved("hydraulics", "str", DEFAULT_WELL.string.map((c) => ({ ...c })));
+  const [nozzles, setNozzles] = useSaved<number[]>("hydraulics", "nozzles", [12, 12, 12]);
+  const [motor, setMotor] = useSaved("hydraulics", "motor", 0);
+  const [minAv, setMinAv] = useSaved("hydraulics", "minAv", 120);
 
   const inp: HydraulicsInput = useMemo(
     () => ({

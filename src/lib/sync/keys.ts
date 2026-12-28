@@ -1,7 +1,15 @@
 import { LEARN_KEY } from "@/lib/learn/state";
 
+/** Engineering tools whose inputs are saved (one object of inputs per tool). */
+export const ENG_TOOLS = ["hydraulics", "trajectory", "well-plot", "torque-drag", "casing", "pore-pressure", "cementing"] as const;
+export type EngTool = (typeof ENG_TOOLS)[number];
+export const engKey = <T extends EngTool>(tool: T) => `drillsim.eng.${tool}.v1` as const;
+type EngKey = ReturnType<typeof engKey<EngTool>>;
+export const ENG_KEYS = ENG_TOOLS.map(engKey) as EngKey[];
+export const isEngKey = (key: string) => (ENG_KEYS as string[]).includes(key);
+
 /** Browser-store keys that are saved to the signed-in user's account. */
-export const SYNC_KEYS = [LEARN_KEY, "drillsim.ddr.v1", "drillsim.plotter.v1", "drillsim.field.v1", "drillsim.field.v2"] as const;
+export const SYNC_KEYS = [LEARN_KEY, "drillsim.ddr.v1", "drillsim.plotter.v1", "drillsim.field.v1", "drillsim.field.v2", ...ENG_KEYS] as const;
 export type FixedSyncKey = (typeof SYNC_KEYS)[number];
 
 /** Keys made at run time: one campaign and one history per Field Life project. */

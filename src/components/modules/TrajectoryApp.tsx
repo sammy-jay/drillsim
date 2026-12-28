@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Trajectory3D } from "@/components/charts/Trajectory3D";
 import { XYChart } from "@/components/charts/XYChart";
@@ -9,6 +9,7 @@ import { Panel } from "@/components/ui/Panel";
 import { Badge, Callout, KV, Stat, StatGrid } from "@/components/ui/Stat";
 import { interpolateAt, minimumCurvature, planWell, type PlanInput, type PlanType, type SurveyInput } from "@/lib/calc/trajectory";
 import { fmt, gauss, rng } from "@/lib/format";
+import { useSaved } from "@/lib/saved";
 
 const DEFAULT_PLAN: PlanInput = {
   type: "j",
@@ -43,11 +44,11 @@ function syntheticActual(plan: ReturnType<typeof planWell>, seed: number): Surve
 }
 
 export function TrajectoryApp() {
-  const [plan, setPlan] = useState<PlanInput>(DEFAULT_PLAN);
-  const [custom, setCustom] = useState<SurveyInput[] | null>(null);
-  const [seed, setSeed] = useState(4);
-  const [dlsLimit, setDlsLimit] = useState(4);
-  const [view, setView] = useState<"section" | "plan" | "dls">("section");
+  const [plan, setPlan] = useSaved<PlanInput>("trajectory", "plan", DEFAULT_PLAN);
+  const [custom, setCustom] = useSaved<SurveyInput[] | null>("trajectory", "custom", null);
+  const [seed, setSeed] = useSaved("trajectory", "seed", 4);
+  const [dlsLimit, setDlsLimit] = useSaved("trajectory", "dlsLimit", 4);
+  const [view, setView] = useSaved<"section" | "plan" | "dls">("trajectory", "view", "section");
 
   const pr = useMemo(() => planWell(plan), [plan]);
   const surveys = useMemo(() => custom ?? syntheticActual(pr, seed), [custom, pr, seed]);
