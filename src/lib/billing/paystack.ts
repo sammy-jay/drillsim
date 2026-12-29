@@ -193,3 +193,8 @@ export function verifyPaystackSignature(rawBody: string, signature: string | nul
   const b = Buffer.from(signature, "utf8");
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+/** Stops a subscription from renewing (used when the account is deleted). */
+export async function disablePaystackSubscription(code: string, emailToken: string) {
+  await call("/subscription/disable", { method: "POST", body: { code, token: emailToken } });
+}

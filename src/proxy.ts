@@ -9,7 +9,20 @@ import { safeNext } from "@/lib/auth/definitions";
  */
 
 // The metadata images have no file extension, so the static-file rule in the matcher misses them.
-const PUBLIC_PATHS = new Set(["/", "/pricing", "/demo", "/opengraph-image", "/apple-icon"]);
+const PUBLIC_PATHS = new Set([
+  "/",
+  "/pricing",
+  "/demo",
+  "/contact",
+  "/terms",
+  "/privacy",
+  "/refunds",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-email",
+  "/opengraph-image",
+  "/apple-icon",
+]);
 const AUTH_PATHS = new Set(["/login", "/register"]);
 
 export async function proxy(request: NextRequest) {

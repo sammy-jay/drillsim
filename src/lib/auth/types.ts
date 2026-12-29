@@ -28,7 +28,10 @@ export type SessionUser = {
   name: string;
   email: string;
   country: string | null;
+  emailVerified: boolean;
   plan: PlanId;
+  /** Pro through a company workspace's team licence, when the user holds one of its seats. */
+  team: { workspaceId: string; name: string; until: string } | null;
   subscription: {
     provider: BillingProvider;
     status: SubscriptionStatus;

@@ -19,6 +19,8 @@ import {
   setWellStatus,
 } from "@/lib/workspace/server";
 import type { Role } from "@/lib/workspace/types";
+import { VERIFY_FIRST, isVerified } from "@/lib/auth/users";
+import { hit, tooMany } from "@/lib/security/rateLimit";
 
 /*
  * Form actions for company workspaces. Each one re-reads the user from the session and the
@@ -42,6 +44,9 @@ async function attempt(fn: () => Promise<FormState | void>, path?: string): Prom
 
 export async function createWorkspaceAction(_s: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUserDoc("/workspace");
+  if (!isVerified(user)) return { message: VERIFY_FIRST, values: { name: field(fd, "name") } };
+  const limit = await hit(`ws-create:${user._id.toHexString()}`, 10, 24 * 60);
+  if (!limit.ok) return { message: tooMany(limit), values: { name: field(fd, "name") } };
   let id = "";
   const res = await attempt(async () => {
     id = await createWorkspace(user, field(fd, "name"));
@@ -73,6 +78,9 @@ export async function deleteWorkspaceAction(_s: FormState, fd: FormData): Promis
 export async function createInviteAction(_s: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUserDoc("/workspace");
   const id = field(fd, "workspaceId");
+  if (!isVerified(user)) return { message: VERIFY_FIRST };
+  const limit = await hit(`invite:${user._id.toHexString()}`, 20, 60);
+  if (!limit.ok) return { message: tooMany(limit) };
   return attempt(async () => {
     const token = await createInvite(user, id, field(fd, "role") as Role);
     return { ok: true, message: "Invite link ready. It works for 7 days, for as many people as you send it to.", values: { token } };
@@ -103,6 +111,8 @@ export async function removeMemberAction(_s: FormState, fd: FormData): Promise<F
 export async function acceptInviteAction(_s: FormState, fd: FormData): Promise<FormState> {
   const token = field(fd, "token");
   const user = await requireUserDoc(`/workspace/join/${encodeURIComponent(token)}`);
+  const limit = await hit(`invite-accept:${user._id.toHexString()}`, 20, 60);
+  if (!limit.ok) return { message: tooMany(limit) };
   let id = "";
   const res = await attempt(async () => {
     id = await acceptInvite(user, token);

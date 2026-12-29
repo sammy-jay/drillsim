@@ -120,3 +120,13 @@ export async function syncStripeCheckoutSession(sessionId: string, expectedUserI
   await syncStripeSubscription(typeof session.subscription === "string" ? session.subscription : session.subscription.id);
   return true;
 }
+
+/** Ends a subscription now (used when the account is deleted). A subscription Stripe no longer has counts as ended. */
+export async function cancelStripeSubscription(subscriptionId: string) {
+  try {
+    await stripe().subscriptions.cancel(subscriptionId);
+  } catch (error) {
+    if ((error as { code?: string }).code === "resource_missing") return;
+    throw error;
+  }
+}

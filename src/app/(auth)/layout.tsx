@@ -28,7 +28,10 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           <div className="surface-3d rounded-3xl border border-line p-7 sm:p-9">{children}</div>
         </div>
         <p className="text-center text-[11.5px] text-ink-3">
-          An educational engineering tool. Verify results against company standards before operational use.
+          An educational engineering tool. Verify results against company standards before operational use.{" "}
+          <Link href="/terms" className="underline hover:text-ink">Terms</Link> ·{" "}
+          <Link href="/privacy" className="underline hover:text-ink">Privacy</Link> ·{" "}
+          <Link href="/contact" className="underline hover:text-ink">Contact</Link>
         </p>
       </div>
 

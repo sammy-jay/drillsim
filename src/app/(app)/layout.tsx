@@ -3,6 +3,7 @@ import { MobileBar, Sidebar } from "@/components/shell/Sidebar";
 import { SplashScreen } from "@/components/shell/SplashScreen";
 import { AccountMenu, AccountMenuSkeleton } from "@/components/account/AccountMenu";
 import { SyncBridge } from "@/components/account/SyncBridge";
+import { VerifyBanner } from "@/components/account/VerifyBanner";
 import { Backdrop } from "@/components/ui/Backdrop";
 
 /*
@@ -25,6 +26,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         <Sidebar account={account} />
         <div className="flex min-w-0 flex-1 flex-col">
           <MobileBar account={account} />
+          <Suspense fallback={null}>
+            <VerifyBanner />
+          </Suspense>
           <main className="flex-1">{children}</main>
           <footer className="border-t border-line px-5 py-5 print:hidden text-[12px] text-ink-3 sm:px-8">
             DrillSim is an educational engineering tool. Results use simplified industry models and representative

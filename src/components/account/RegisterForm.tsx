@@ -34,6 +34,17 @@ export function RegisterForm({ countries, defaultCountry }: { countries: { code:
       <SubmitButton pending={pending} className="w-full">
         Create account
       </SubmitButton>
+      <p className="text-center text-[12px] leading-relaxed text-ink-3">
+        By creating an account you agree to the{" "}
+        <Link href="/terms" className="underline hover:text-ink">
+          Terms of Service
+        </Link>{" "}
+        and confirm you have read the{" "}
+        <Link href="/privacy" className="underline hover:text-ink">
+          Privacy Policy
+        </Link>
+        .
+      </p>
       <p className="text-center text-[13px] text-ink-3">
         Already have an account?{" "}
         <Link href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"} className="font-medium text-accent hover:underline">

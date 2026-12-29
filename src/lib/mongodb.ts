@@ -18,6 +18,12 @@ async function ensureIndexes(db: Db) {
     db.collection("userData").createIndex({ userId: 1, key: 1 }, { unique: true }),
     // Failed-login counters expire on their own.
     db.collection("loginAttempts").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    // Rate-limit windows and one-time email links expire on their own.
+    db.collection("rateLimits").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    db.collection("emailTokens").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    db.collection("emailTokens").createIndex({ userId: 1, kind: 1 }),
+    // Contact-form messages, newest first; kept for two years.
+    db.collection("contactRequests").createIndex({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 730 }),
     // Processed webhook event ids, kept for 30 days to make webhooks idempotent.
     db.collection("billingEvents").createIndex({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 30 }),
     // Company workspaces.

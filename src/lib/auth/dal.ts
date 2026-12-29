@@ -3,6 +3,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { isDatabaseConfigured } from "@/lib/mongodb";
 import { readSession } from "./session";
+import { teamLicenceFor } from "@/lib/workspace/licence";
 import { findUserById, toSessionUser, type UserDoc } from "./users";
 import type { SessionUser } from "./types";
 
@@ -23,7 +24,15 @@ export const getCurrentUserDoc = cache(async (): Promise<UserDoc | null> => {
 
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const doc = await getCurrentUserDoc();
-  return doc ? toSessionUser(doc) : null;
+  if (!doc) return null;
+  const user = toSessionUser(doc);
+  // A seat on a company's team licence gives Pro too.
+  const team = await teamLicenceFor(doc._id).catch((error) => {
+    console.error("[licence] lookup failed", error);
+    return null;
+  });
+  if (!team) return user;
+  return { ...user, plan: "pro", team: { workspaceId: team.workspaceId, name: team.name, until: team.until.toISOString() } };
 });
 
 /**

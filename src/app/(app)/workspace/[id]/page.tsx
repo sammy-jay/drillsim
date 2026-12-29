@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowLeft, ChartSpline, FileUp, ScrollText } from "lucide-react";
+import { ArrowLeft, ChartSpline, FileUp, ScrollText, Sparkles } from "lucide-react";
 import { PageContainer, PageHeader, Panel } from "@/components/ui/Panel";
 import { Badge } from "@/components/ui/Stat";
 import { AuthFormSkeleton } from "@/components/account/AuthFormSkeleton";
@@ -11,6 +11,8 @@ import { DeleteWell, DeleteWorkspaceForm, InviteForm, MemberControls, RenameForm
 import { requireUserDoc } from "@/lib/auth/dal";
 import { getWorkspace, listActivity, listInvites, listMembers, listResults, listWells } from "@/lib/workspace/server";
 import { ROLE_LABEL, canManage } from "@/lib/workspace/types";
+import { licenceStatus } from "@/lib/workspace/licence";
+import { toObjectId } from "@/lib/auth/users";
 
 /**
  * Private, per-user page behind an id nobody can list in advance, so there is no shared
@@ -49,6 +51,7 @@ async function Workspace({ params }: { params: PageProps<"/workspace/[id]">["par
     manage ? listInvites(user, id) : Promise.resolve([]),
     listResults(user, id),
   ]);
+  const seats = manage ? await licenceStatus(toObjectId(id)!) : null;
   const now = await requestTime();
 
   // Activity grouped by day, newest first.
@@ -164,6 +167,29 @@ async function Workspace({ params }: { params: PageProps<"/workspace/[id]">["par
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
+          {seats && (
+            <Panel title="Team licence" icon={<Sparkles size={15} />}>
+              {seats.licence?.active ? (
+                <p className="text-[13.5px] leading-relaxed text-ink-2">
+                  <span className="font-semibold text-ink">{seats.licence.used} of {seats.licence.seats} seats</span> in use, until{" "}
+                  {new Date(seats.licence.until).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}. Seats go to
+                  members in the order they joined.
+                  {seats.members > seats.licence.seats && ` ${seats.members - seats.licence.seats} member${seats.members - seats.licence.seats === 1 ? " is" : "s are"} beyond the licence and on their own plan.`}{" "}
+                  <Link href="/contact?topic=team" className="text-accent hover:underline">
+                    Add seats or renew
+                  </Link>
+                </p>
+              ) : (
+                <p className="text-[13.5px] leading-relaxed text-ink-2">
+                  {seats.licence ? "Your team licence has ended. " : ""}Give every member Pro on one invoice, paid by bank transfer or
+                  purchase order.{" "}
+                  <Link href="/contact?topic=team" className="text-accent hover:underline">
+                    {seats.licence ? "Renew the licence" : "Ask for a quote"}
+                  </Link>
+                </p>
+              )}
+            </Panel>
+          )}
           <Panel title="Members" subtitle={`${members.length} of up to 100`}>
             <ul className="flex flex-col divide-y divide-line">
               {members.map((m) => (

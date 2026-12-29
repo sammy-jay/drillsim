@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
-import { changePassword, signOutEverywhere, updateProfile } from "@/app/actions/account";
+import { changePassword, deleteAccountAction, signOutEverywhere, updateProfile } from "@/app/actions/account";
 import { FormMessage, Input, Select, SubmitButton } from "./FormFields";
 
 export function ProfileForm({
@@ -75,6 +75,48 @@ export function SignOutEverywhereForm() {
   return (
     <form action={signOutEverywhere}>
       <PendingSubmit variant="danger">Sign out of all devices</PendingSubmit>
+    </form>
+  );
+}
+
+export function DeleteAccountForm({ blocked }: { blocked: { id: string; name: string; others: number }[] }) {
+  const [state, action, pending] = useActionState(deleteAccountAction, undefined);
+  if (blocked.length) {
+    return (
+      <div className="space-y-2 text-[13.5px] text-ink-2">
+        <p>Before you can delete your account, deal with the workspaces you own that other people still use:</p>
+        <ul className="space-y-1">
+          {blocked.map((w) => (
+            <li key={w.id}>
+              <a href={`/workspace/${w.id}`} className="font-medium text-accent hover:underline">
+                {w.name}
+              </a>{" "}
+              <span className="text-ink-3">
+                ({w.others} other {w.others === 1 ? "member" : "members"})
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="text-[12.5px] text-ink-3">Delete the workspace from its settings, or contact us to hand it over to a colleague.</p>
+      </div>
+    );
+  }
+  return (
+    <form action={action} className="space-y-4" noValidate>
+      <FormMessage message={state?.message} />
+      <p className="text-[13px] leading-relaxed text-ink-2">
+        This deletes your profile, learning progress, scores, saved reports and projects, and any workspace you own alone. Any
+        subscription is cancelled straight away. It can&apos;t be undone, so download your data first if you want a copy.
+      </p>
+      <Input label="Your password" name="password" type="password" autoComplete="current-password" errors={state?.errors?.password} />
+      <label className="flex items-start gap-2.5 text-[13px] text-ink-2">
+        <input type="checkbox" name="confirm" className="mt-0.5 size-4 accent-[var(--critical)]" />
+        I understand my account and data will be permanently deleted.
+      </label>
+      {state?.errors?.confirm && <p className="-mt-2 text-[12px] text-critical">{state.errors.confirm[0]}</p>}
+      <SubmitButton pending={pending} variant="danger">
+        Delete my account
+      </SubmitButton>
     </form>
   );
 }

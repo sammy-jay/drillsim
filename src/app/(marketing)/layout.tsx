@@ -30,8 +30,18 @@ const FOOTER: { title: string; links: [string, string][] }[] = [
     title: "Teams",
     links: [
       ["/#teams", "Company workspaces"],
+      ["/contact?topic=team", "Get a team quote"],
       ["/pricing", "Pricing"],
       ["/#faq", "FAQ"],
+    ],
+  },
+  {
+    title: "Company",
+    links: [
+      ["/contact", "Contact us"],
+      ["/terms", "Terms of Service"],
+      ["/privacy", "Privacy Policy"],
+      ["/refunds", "Refund Policy"],
     ],
   },
   {
@@ -78,7 +88,7 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
       <main className="flex-1">{children}</main>
 
       <footer className="border-t border-line">
-        <div className="mx-auto grid w-full max-w-[1240px] gap-8 px-4 py-10 sm:grid-cols-[1.6fr_1fr_1fr_1fr] sm:px-8">
+        <div className="mx-auto grid w-full max-w-[1240px] gap-8 px-4 py-10 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr_1fr] sm:px-8">
           <div>
             <Logo />
             <p className="mt-3 max-w-sm text-[13px] leading-relaxed text-ink-3">

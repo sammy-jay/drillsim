@@ -14,7 +14,18 @@ export function LoginForm() {
       <input type="hidden" name="next" value={next} />
       <FormMessage message={state?.message} />
       <Input label="Email" name="email" type="email" autoComplete="email" defaultValue={state?.values?.email} errors={state?.errors?.email} />
-      <Input label="Password" name="password" type="password" autoComplete="current-password" errors={state?.errors?.password} />
+      <Input
+        label="Password"
+        name="password"
+        type="password"
+        autoComplete="current-password"
+        errors={state?.errors?.password}
+        action={
+          <Link href="/forgot-password" className="text-[12.5px] font-medium text-accent hover:underline">
+            Forgot password?
+          </Link>
+        }
+      />
       <SubmitButton pending={pending} className="w-full">
         Log in
       </SubmitButton>

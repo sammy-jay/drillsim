@@ -26,6 +26,17 @@ export const LoginSchema = z.object({
 
 export const ProfileSchema = z.object({ name, country });
 
+export const ForgotSchema = z.object({ email: z.email({ error: "Enter a valid email address." }).trim().max(254) });
+
+export const ResetSchema = z
+  .object({ token: z.string().min(1), password, confirm: z.string() })
+  .refine((v) => v.password === v.confirm, { error: "Passwords don't match.", path: ["confirm"] });
+
+export const DeleteAccountSchema = z.object({
+  password: z.string().min(1, { error: "Enter your password to confirm." }),
+  confirm: z.literal("on", { error: "Tick the box to confirm you understand." }),
+});
+
 export const PasswordChangeSchema = z
   .object({
     current: z.string().min(1, { error: "Enter your current password." }),
@@ -49,6 +60,6 @@ export type FormState =
 /** Only same-site relative paths are allowed as post-login destinations. */
 export function safeNext(value: unknown, fallback = "/dashboard") {
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return fallback;
-  if (value.startsWith("/api/") || value === "/login" || value === "/register") return fallback;
+  if (value.startsWith("/api/") || ["/login", "/register", "/forgot-password", "/reset-password"].includes(value.split("?")[0])) return fallback;
   return value;
 }

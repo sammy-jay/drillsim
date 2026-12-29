@@ -69,11 +69,16 @@ async function BillingContent({ searchParams }: { searchParams: PageProps<"/bill
               </span>
             )}
           </div>
+          {user.team && (
+            <p className="mt-2 text-[13.5px] text-ink-2">
+              Through the team licence of <span className="font-medium text-ink">{user.team.name}</span>, until {fmtDate(user.team.until)}.
+            </p>
+          )}
           {sub ? (
             <p className="mt-2 text-[13.5px] text-ink-2">
               {statusLine(sub, user.plan)} Billed through {PROVIDER_LABEL[sub.provider]}.
             </p>
-          ) : (
+          ) : user.team ? null : (
             <p className="mt-2 text-[13.5px] text-ink-2">Free forever. No card on file.</p>
           )}
           <div className="mt-5">

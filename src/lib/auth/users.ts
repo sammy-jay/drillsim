@@ -12,6 +12,8 @@ export type UserDoc = {
   country: string | null;
   /** Bumped on password change or "sign out everywhere" to invalidate existing sessions. */
   sessionVersion: number;
+  /** When the user confirmed their address through the emailed link. Missing on older accounts. */
+  emailVerifiedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   subscription?: SubscriptionRecord | null;
@@ -22,6 +24,10 @@ export type UserDoc = {
 export async function usersCollection(): Promise<Collection<UserDoc>> {
   return (await getDb()).collection<UserDoc>("users");
 }
+
+export const isVerified = (doc: Pick<UserDoc, "emailVerifiedAt">) => Boolean(doc.emailVerifiedAt);
+
+export const VERIFY_FIRST = "Confirm your email address first. Use the link we emailed you, or send a new one from the banner at the top of the page.";
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
@@ -58,7 +64,9 @@ export function toSessionUser(doc: UserDoc): SessionUser {
     name: doc.name,
     email: doc.email,
     country: doc.country,
+    emailVerified: isVerified(doc),
     plan: planOf(sub),
+    team: null,
     subscription: sub
       ? {
           provider: sub.provider,

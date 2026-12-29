@@ -154,7 +154,7 @@ const FAQ = [
   },
   {
     q: "Can I use DrillSim with my team or class?",
-    a: "Yes. Create a company workspace and invite people with a link. Members share a library of wells and field projects, and owners and admins see every trainee's kick-drill and hazard-hunt scores in the instructor view.",
+    a: "Yes. Create a company workspace and invite people with a link. Members share a library of wells and field projects, and owners and admins see every trainee's kick-drill and hazard-hunt scores in the instructor view. For Pro on every seat, ask us for a team licence: one invoice, paid by bank transfer or purchase order.",
   },
   {
     q: "How are payments handled?",
@@ -374,8 +374,13 @@ export default function Landing() {
               <Link href="/register" className={primary}>
                 Set up a workspace <ArrowRight size={16} />
               </Link>
+              <Link href="/contact?topic=team" className={secondary}>
+                Get a team quote
+              </Link>
             </div>
-            <p className="mt-3 text-[12.5px] text-ink-3">Workspaces, the rig training and the instructor view are included on every plan.</p>
+            <p className="mt-3 text-[12.5px] text-ink-3">
+              Workspaces, the rig training and the instructor view are free. A team licence adds Pro for every seat on one invoice.
+            </p>
           </div>
 
           <figure className="surface-3d overflow-hidden rounded-2xl border border-line shadow-[var(--shadow-3d-lift)]">
