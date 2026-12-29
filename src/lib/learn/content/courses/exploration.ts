@@ -14,6 +14,9 @@ export const EXPLORATION: Course = {
     "Combine geological risks into a chance of success and an expected value",
     "Distinguish prospective resources, contingent resources and reserves",
   ],
+  practice: [
+    { href: "/field", label: "Shoot seismic, map the trap and spot a well in Field Life 3D" },
+  ],
   lessons: [
     {
       slug: "exploration-workflow",
@@ -56,7 +59,7 @@ export const EXPLORATION: Course = {
           ],
         ),
         key("Each step of the funnel costs more than the last. The workflow kills weak ideas cheaply and reserves drilling money for the best-supported prospects."),
-        check(mc("A 'play' is…", ["A family of prospects sharing reservoir, seal and charge", "A single drilled well", "A seismic line", "A production licence"], "A play groups prospects with common geological controls.")),
+        check(mc("A 'play' is…", ["A family of prospects sharing reservoir, seal and charge", "One drilled well and the volumes it found", "A single seismic line shot across a prospect", "The area covered by one production licence"], "A play groups prospects with common geological controls.")),
         h("Designing an exploration well"),
         p("Exploration wells are drilled with limited knowledge of what lies below. There may be no nearby wells (**offsets**) to tell the team the pore pressure, rock strength or the exact depth to the target. As a result, exploration well designs carry extra **contingency**:"),
         ul([
@@ -77,9 +80,9 @@ export const EXPLORATION: Course = {
         "Even dry holes provide data that de-risk future prospects.",
       ],
       quiz: [
-        mc("Why do exploration wells carry more design contingency?", ["Pore pressure and geology are less certain", "They are always deeper", "They use no casing", "They are cheaper"], "Limited offset data means pressures and depths are uncertain."),
+        mc("Why do exploration wells carry more design contingency?", ["Pore pressure and geology are less certain", "They are always deeper than development wells", "They are drilled with fewer casing strings", "Their rigs charge higher day rates by law"], "Limited offset data means pressures and depths are uncertain."),
         mc("Which method helps map depth to basement cheaply over large areas?", ["Gravity and magnetic surveys", "Wireline logging", "Coring", "Well testing"], "Potential-field methods image large-scale structure at low cost."),
-        mc("What is the difference between a lead and a prospect?", ["A prospect is mapped and risked; a lead is a possible trap on limited data", "A lead has been drilled", "They are identical", "A prospect is a whole basin"], "Prospects are matured, drill-ready leads."),
+        mc("What is the difference between a lead and a prospect?", ["A prospect is mapped and risked; a lead is a possible trap on limited data", "A lead has already been drilled; a prospect has not", "A lead is mapped and risked; a prospect is an early idea", "A prospect covers a whole basin; a lead covers one trap"], "Prospects are matured, drill-ready leads."),
         mc("An oil slick observed from a satellite suggests…", ["An active petroleum system nearby", "No source rock exists", "The basin is overmature", "A salt dome"], "Seeps prove hydrocarbons have been generated."),
       ],
     },
@@ -260,8 +263,8 @@ export const EXPLORATION: Course = {
         "Licence terms set work commitments and deadlines that shape drilling schedules.",
       ],
       quiz: [
-        mc("P90 represents…", ["A low estimate with 90 % probability of being met or exceeded", "The most likely value", "The maximum possible volume", "The volume already produced"], "P90 is the conservative low case."),
-        mc("What is 'relinquishment' in a licence?", ["Handing back part of the acreage after a period", "Paying royalty", "Abandoning wells", "Selling the licence"], "Licences often require returning unexplored area."),
+        mc("P90 represents…", ["A low estimate with 90 % probability of being met or exceeded", "The most likely value, at the peak of the distribution", "A high estimate with only a 10 % chance of being met", "The volume left after 90 % of the field is produced"], "P90 is the conservative low case."),
+        mc("What is 'relinquishment' in a licence?", ["Handing back part of the acreage after a period", "Paying the government royalty on production", "Permanently plugging every well on the licence", "Selling the licence interest to another company"], "Licences often require returning unexplored area."),
         mc("Why might the same oil be a reserve at one price and not at another?", ["Reserves must be commercially recoverable", "Oil volume changes with price", "Geology depends on price", "Licences expire with price"], "Commerciality is part of the definition of reserves."),
         mc("In a joint venture, the company that designs and drills the wells is the…", ["Operator", "Regulator", "Partner only", "Refiner"], "The operator runs operations on behalf of the partners."),
       ],

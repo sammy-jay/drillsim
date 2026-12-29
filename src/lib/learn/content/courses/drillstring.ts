@@ -167,11 +167,11 @@ export const DRILLSTRING: Course = {
         "Record every component on a BHA sheet for fishing.",
       ],
       quiz: [
-        mc("The neutral point is where…", ["Axial stress changes from tension to compression", "Mud changes direction", "The bit touches bottom", "Torque is zero"], "Above it the string is in tension; below it, compression."),
+        mc("The neutral point is where…", ["Axial stress changes from tension to compression", "Mud flow turns upward at the bit", "The bit first touches bottom after a connection", "Torque in the string falls to zero"], "Above it the string is in tension; below it, compression."),
         mc("A pendulum assembly tends to…", ["Drop inclination", "Build inclination", "Turn right", "Hold perfectly"], "The unsupported section swings toward vertical."),
         num("WOB 25,000 lbf, SF 1.15, collars 92 lb/ft, BF 0.84, vertical. Required collar length (ft)?", 372, 3, "ft", "28,750 ÷ 77.3 = 372 ft."),
         mc("Why is HWDP placed between collars and drill pipe?", ["To give a gradual stiffness transition", "To increase mud flow", "To measure inclination", "To store energy for jarring"], "It reduces fatigue at the transition."),
-        mc("What does a float valve in the BHA do?", ["Stops backflow up the drill string", "Measures pressure", "Adds weight", "Centralises the bit"], "It's a non-return valve."),
+        mc("What does a float valve in the BHA do?", ["Stops backflow up the drill string", "Measures pressure", "Adds weight", "Centralises the bit"], "A float is a non-return valve: mud can be pumped down, but formation fluid cannot flow back up the string during a kick or a connection."),
       ],
     },
     {
@@ -248,7 +248,7 @@ export const DRILLSTRING: Course = {
         "Diagnose before jarring; set economic limits for fishing.",
       ],
       quiz: [
-        mc("Which practice most reduces differential sticking risk?", ["Keeping the pipe moving and minimising overbalance", "Stopping circulation", "Increasing mud weight", "Using more collars"], "Stationary pipe and high overbalance cause it."),
+        mc("Which practice most reduces differential sticking risk?", ["Keeping the pipe moving and minimising overbalance", "Stopping circulation so the filter cake firms up", "Raising mud weight to hold back the formation", "Adding drill collars for more weight on bit"], "Stationary pipe and high overbalance cause it."),
         num("Overbalance 800 psi, contact area 600 in², friction factor 0.25. Sticking force (lbf)?", 120000, 1, "lbf", "800 × 600 × 0.25 = 120,000 lbf."),
         num("Pipe rotating at 80 rpm through a dogleg for 50 hours. Number of bending cycles?", 240000, 1, "cycles", "80 × 60 × 50 = 240,000."),
         mc("Corrosion in the mud affects fatigue by…", ["Greatly accelerating crack growth", "Stopping fatigue", "Having no effect", "Strengthening the steel"], "Corrosion fatigue is much faster than fatigue in an inert environment."),

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { siteUrl } from "@/lib/site/url";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -13,12 +14,16 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: siteUrl(),
+  applicationName: "DrillSim",
   title: {
     template: "%s · DrillSim",
     default: "DrillSim · Drilling Engineering Simulator",
   },
   description:
-    "Interactive drilling engineering simulations and a full learning center: live rig simulator, well control kill sheets, hydraulics, trajectory, torque & drag, casing design, pore pressure, cementing and more.",
+    "Interactive drilling engineering simulations and a full learning center: live rig simulator, scored kick drills and hazard hunts, well control kill sheets, hydraulics, trajectory, torque & drag, casing design, pore pressure, cementing and more.",
+  openGraph: { type: "website", siteName: "DrillSim" },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {

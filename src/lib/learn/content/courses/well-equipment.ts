@@ -81,7 +81,7 @@ export const WELL_EQUIPMENT: Course = {
       quiz: [
         num("An N80 tubular carries an axial stress of 48,000 psi. What fraction of minimum yield is this (as a decimal)?", 0.6, 0.01, "—", "48,000 ÷ 80,000 = 0.6."),
         mc("Toughness is the ability to…", ["Absorb energy and resist cracking", "Resist scratching", "Conduct heat", "Resist corrosion"], "Tough steels deform rather than fracture suddenly."),
-        mc("Why do sour-service grades limit maximum hardness?", ["Hard steels are more susceptible to sulfide stress cracking", "To make them cheaper", "To increase collapse resistance", "To speed up make-up"], "SSC risk rises with hardness."),
+        mc("Why do sour-service grades limit maximum hardness?", ["Hard steels are more susceptible to sulfide stress cracking", "Softer steel costs less, offsetting the sour premium", "A hardness limit raises the pipe's collapse rating", "Lower hardness lets connections make up faster"], "SSC risk rises with hardness."),
         num("Axial load 450,000 lbf on a pipe with 9 in² cross-section. Stress in psi?", 50000, 1, "psi", "450,000 ÷ 9 = 50,000 psi."),
         mc("Which heat treatment restores toughness after quenching?", ["Tempering", "Normalising", "Cold drawing", "Galvanising"], "Tempering trades a little hardness for toughness."),
       ],
@@ -154,9 +154,9 @@ export const WELL_EQUIPMENT: Course = {
         "Control by materials, inhibitors, coatings, cathodic protection, process control and monitoring.",
       ],
       quiz: [
-        mc("Sulfide stress cracking mainly affects…", ["High-strength, hard steels under tensile stress in H₂S", "Plastic liners", "Soft steels in fresh water", "Cement sheaths"], "Hardness and stress make steel susceptible."),
+        mc("Sulfide stress cracking mainly affects…", ["High-strength, hard steels under tensile stress in H₂S", "Plastic liners and elastomer seals in sour gas", "Soft, low-grade steels in fresh water", "Cement sheaths exposed to CO₂ and brine"], "Hardness and stress make steel susceptible."),
         num("Total pressure 2,500 psi with 3 % CO₂. CO₂ partial pressure?", 75, 0.5, "psi", "2,500 × 0.03 = 75 psi."),
-        mc("Galvanic corrosion occurs when…", ["Two dissimilar metals are in contact in an electrolyte", "Steel is too hard", "Velocity is low", "Temperature is very low"], "The less noble metal corrodes preferentially."),
+        mc("Galvanic corrosion occurs when…", ["Two dissimilar metals are in contact in an electrolyte", "Steel is hardened above its sour-service limit", "Fluid velocity is too low to sweep the pipe", "Downhole temperature drops below freezing"], "The less noble metal corrodes preferentially."),
         num("A tubing wall loses 15 mpy. How many inches are lost in 8 years?", 0.12, 0.002, "in", "15 × 8 = 120 mils = 0.12 in."),
         mc("Which material is typically chosen to resist CO₂ corrosion in production tubing?", ["13Cr stainless steel", "Aluminium", "Plain carbon steel without inhibitor", "Copper"], "13Cr is the workhorse alloy for sweet service."),
       ],

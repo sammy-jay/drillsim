@@ -5,12 +5,43 @@ import { ThemeToggle } from "@/components/shell/ThemeToggle";
 import { HeaderAuth, HeaderAuthGuest } from "@/components/marketing/HeaderAuth";
 import { Backdrop } from "@/components/ui/Backdrop";
 
+/** `wide` links only show on large screens, so the header never wraps on tablets. */
 const LINKS = [
   { href: "/#features", label: "Features" },
-  { href: "/#field-life", label: "Field Life" },
+  { href: "/#field-life", label: "Field Life", wide: true },
+  { href: "/#training", label: "Training" },
   { href: "/#learning", label: "Learning" },
+  { href: "/#teams", label: "Teams" },
   { href: "/pricing", label: "Pricing" },
-  { href: "/#faq", label: "FAQ" },
+  { href: "/#faq", label: "FAQ", wide: true },
+];
+
+const FOOTER: { title: string; links: [string, string][] }[] = [
+  {
+    title: "Product",
+    links: [
+      ["/#features", "Simulators & tools"],
+      ["/#training", "Rig training"],
+      ["/#learning", "Learning Center"],
+      ["/demo", "Field Life demo"],
+    ],
+  },
+  {
+    title: "Teams",
+    links: [
+      ["/#teams", "Company workspaces"],
+      ["/pricing", "Pricing"],
+      ["/#faq", "FAQ"],
+    ],
+  },
+  {
+    title: "Account",
+    links: [
+      ["/login", "Log in"],
+      ["/register", "Create an account"],
+      ["/dashboard", "Dashboard"],
+    ],
+  },
 ];
 
 export default function MarketingLayout({ children }: { children: ReactNode }) {
@@ -24,7 +55,11 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
           </Link>
           <nav aria-label="Site" className="hidden items-center gap-1 md:flex">
             {LINKS.map((l) => (
-              <Link key={l.href} href={l.href} className="rounded-md px-3 py-1.5 text-[13.5px] text-ink-2 transition hover:bg-panel-2 hover:text-ink">
+              <Link
+                key={l.href}
+                href={l.href}
+                className={`rounded-md px-3 py-1.5 text-[13.5px] text-ink-2 transition hover:bg-panel-2 hover:text-ink ${l.wide ? "hidden lg:block" : ""}`}
+              >
                 {l.label}
               </Link>
             ))}
@@ -43,32 +78,37 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
       <main className="flex-1">{children}</main>
 
       <footer className="border-t border-line">
-        <div className="mx-auto grid w-full max-w-[1240px] gap-8 px-4 py-10 sm:grid-cols-[1.4fr_1fr_1fr] sm:px-8">
+        <div className="mx-auto grid w-full max-w-[1240px] gap-8 px-4 py-10 sm:grid-cols-[1.6fr_1fr_1fr_1fr] sm:px-8">
           <div>
             <Logo />
             <p className="mt-3 max-w-sm text-[13px] leading-relaxed text-ink-3">
-              Drilling engineering simulators and a structured learning center for students, graduates and working
-              engineers. An educational tool: verify results against company standards before operational use.
+              Drilling engineering simulators, scored rig drills and a structured learning center for students,
+              graduates, rig crews and the people who train them.
             </p>
           </div>
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-3">Product</div>
-            <ul className="mt-3 space-y-2 text-[13.5px]">
-              <li><Link className="text-ink-2 hover:text-ink" href="/#features">Simulators</Link></li>
-              <li><Link className="text-ink-2 hover:text-ink" href="/#learning">Learning Center</Link></li>
-              <li><Link className="text-ink-2 hover:text-ink" href="/pricing">Pricing</Link></li>
-            </ul>
-          </div>
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-3">Account</div>
-            <ul className="mt-3 space-y-2 text-[13.5px]">
-              <li><Link className="text-ink-2 hover:text-ink" href="/login">Log in</Link></li>
-              <li><Link className="text-ink-2 hover:text-ink" href="/register">Create an account</Link></li>
-              <li><Link className="text-ink-2 hover:text-ink" href="/dashboard">Dashboard</Link></li>
-            </ul>
-          </div>
+          {FOOTER.map((col) => (
+            <div key={col.title}>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-3">{col.title}</div>
+              <ul className="mt-3 space-y-2 text-[13.5px]">
+                {col.links.map(([href, label]) => (
+                  <li key={href}>
+                    <Link className="text-ink-2 hover:text-ink" href={href}>
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
-        <div className="border-t border-line py-4 text-center text-[12px] text-ink-3">DrillSim · Built for the drill floor and the classroom</div>
+        <div className="border-t border-line">
+          <p className="mx-auto w-full max-w-[1240px] px-4 py-4 text-[12px] leading-relaxed text-ink-3 sm:px-8">
+            DrillSim is an educational tool for preparation and refresher practice. It complements accredited
+            well-control certification and does not replace it. Models are simplified industry methods with
+            representative data: verify against company standards and qualified engineering software before
+            operational use.
+          </p>
+        </div>
       </footer>
     </div>
   );

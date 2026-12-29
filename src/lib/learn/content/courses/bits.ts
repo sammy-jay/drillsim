@@ -200,7 +200,7 @@ export const BITS: Course = {
           ],
         ),
         ex("Reading a dull grade", ["Grade: 2-4-CT-S-X-I-BT-PR"], ["Inner 2/8 worn, outer 4/8 worn", "Main damage: chipped cutters on the shoulder", "In gauge; secondary: broken teeth", "Pulled for low penetration rate"], "Shoulder impact damage suggests vibration (often whirl or stick-slip) — review parameters and BHA stabilisation for the next run."),
-        check(mc("In a dull grade, column 8 records…", ["The reason the bit was pulled", "Bearing condition", "Gauge", "Inner-row wear"], "e.g. TD, PR, HP.")),
+        check(mc("In a dull grade, column 8 records…", ["The reason the bit was pulled", "Bearing condition", "Gauge", "Inner-row wear"], "The eighth field is the reason the bit was pulled, such as TD (total depth reached), PR (penetration rate) or HP (hole problems).")),
         field("Taking photos of every dull bit from several angles and filing them with the bit record makes it far easier to spot patterns across wells."),
         mistake("Responding to all vibration by reducing RPM. That helps whirl but can make stick-slip worse."),
         warn("Severe vibration can damage expensive MWD/LWD and rotary steerable tools well before the bit fails. Set vibration limits with the directional and MWD team."),
@@ -215,8 +215,8 @@ export const BITS: Course = {
       quiz: [
         mc("Large cyclic swings in surface torque usually indicate…", ["Stick-slip", "Whirl", "Bit balling only", "Normal drilling"], "Torque winds up and releases."),
         mc("Which change typically reduces whirl?", ["Lower RPM and higher WOB", "Higher RPM and lower WOB", "Removing stabilisers", "Higher flow rate only"], "Whirl is driven by high RPM and low WOB."),
-        mc("A dull grade showing 'BU' as dull characteristic means…", ["Balled up", "Broken up", "Bearing unsealed", "Bit undergauge"], "BU = balled bit."),
-        mc("A rising MSE with falling ROP suggests…", ["Energy is being wasted (vibration, balling, worn bit)", "Perfect drilling", "Softer rock", "Higher mud weight helps"], "Efficiency is dropping."),
+        mc("A dull grade showing 'BU' as dull characteristic means…", ["Balled up", "Broken up", "Bearing unsealed", "Bit undergauge"], "BU is the dull code for a balled-up bit: sticky shale packed around the cutters so they could not reach fresh rock."),
+        mc("A rising MSE with falling ROP suggests…", ["Energy is being wasted (vibration, balling, worn bit)", "Drilling is at its most efficient point", "The bit has entered softer, easier rock", "Higher mud weight is now helping the bit"], "MSE is the energy spent per volume of rock removed. If it rises while ROP falls, energy is going into vibration, balling or a worn bit instead of cutting rock."),
       ],
     },
     {
@@ -296,7 +296,7 @@ export const BITS: Course = {
         num("Bit $30,000, rig $2,500/hr, drilling 40 hrs, trip 12 hrs, footage 2,500 ft. Cost per foot?", 64, 0.2, "$/ft", "(30,000 + 2,500 × 52) ÷ 2,500 = 160,000 ÷ 2,500 = $64/ft."),
         mc("Increasing overbalance generally…", ["Reduces ROP", "Increases ROP", "Has no effect", "Only affects roller cones"], "Higher bottom-hole pressure holds chips in place."),
         mc("The founder point is…", ["The WOB beyond which ROP stops increasing", "The depth where the bit fails", "The maximum RPM", "The trip time"], "Extra weight no longer gives extra ROP."),
-        mc("When is it economically best to pull a worn bit?", ["When the running cost per foot reaches its minimum and begins to rise", "As soon as ROP drops at all", "Only at TD", "After a fixed number of hours always"], "Minimise cost per foot."),
+        mc("When is it economically best to pull a worn bit?", ["When the running cost per foot reaches its minimum and begins to rise", "As soon as ROP falls below the first hour's rate", "Only when the bit reaches section TD, whatever its wear", "After a fixed number of rotating hours, every run"], "Cost per foot falls while the bit drills well, then rises as it wears. Pulling at the minimum gives the cheapest footage overall."),
         mc("'Flat time' refers to…", ["Non-drilling time such as tripping and casing", "Drilling horizontal sections", "Time spent at constant ROP", "Mud mixing time only"], "Time when depth does not increase."),
       ],
     },

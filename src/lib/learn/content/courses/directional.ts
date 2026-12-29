@@ -197,7 +197,7 @@ export const DIRECTIONAL: Course = {
           "Mixing slide and rotate intervals controls the average build or turn rate.",
         ]),
         ex("Slide ratio", ["Motor gives 8°/100 ft when sliding", "Plan requires 3°/100 ft"], ["Slide fraction ≈ 3 ÷ 8 = 0.375"], "Slide ~38 % of each stand, rotate the rest."),
-        check(num("Motor builds 6°/100 ft when sliding; plan is 2°/100 ft. Slide fraction?", 0.333, 0.01, "—", "2 ÷ 6 = 0.333.")),
+        check(num("Motor builds 6°/100 ft when sliding; plan is 2°/100 ft. Slide fraction?", 0.333, 0.01, "—", "Slide fraction = required build ÷ motor build when sliding = 2 ÷ 6 = 0.333, so slide about a third of each stand.")),
         p("Sliding has drawbacks: lower ROP, poor hole cleaning (no rotation), difficulty transferring weight in long laterals, and a **tortuous** wellbore with micro-doglegs."),
         h("Rotary steerable systems"),
         table(
@@ -299,7 +299,7 @@ export const DIRECTIONAL: Course = {
         num("1,000 ft at 90° with buoyed weight 20 lb/ft and μ = 0.3. Drag (lbf)?", 6000, 1, "lbf", "Side force = 20,000 lbf; drag = 6,000 lbf."),
         mc("Helical buckling of drill pipe can cause…", ["Lock-up — weight can't reach the bit", "Lower torque", "Lower side force", "Better weight transfer"], "Side force soars in a helix."),
         mc("Which action most reduces axial drag while drilling a lateral?", ["Rotating the string", "Sliding longer", "Increasing doglegs", "Using a higher friction mud"], "Rotation redirects friction into the rotational direction."),
-        mc("A broomstick plot compares measured hookloads with…", ["Modelled loads at several friction factors", "Mud weights", "Survey azimuths", "Bit dull grades"], "It shows the effective friction factor over depth."),
+        mc("A broomstick plot compares measured hookloads with…", ["Modelled loads at several friction factors", "Mud weights along the well", "Survey azimuths at each station", "Bit dull grades from each run"], "It shows the effective friction factor over depth."),
       ],
     },
   ],

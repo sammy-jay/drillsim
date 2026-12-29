@@ -14,6 +14,9 @@ export const WELLHEAD_TO_CUSTOMER: Course = {
     "Describe the main refinery processes from distillation to conversion and treating",
     "Explain how oil and gas products are traded and priced",
   ],
+  practice: [
+    { href: "/field", label: "Follow the oil from the wellhead to export in Field Life 3D" },
+  ],
   lessons: [
     {
       slug: "transport-and-storage",
@@ -85,9 +88,9 @@ export const WELLHEAD_TO_CUSTOMER: Course = {
       ],
       quiz: [
         mc("Which transport mode usually has the lowest cost per barrel over long land distances?", ["Pipeline", "Truck", "Rail", "Air"], "High capex but low operating cost per barrel."),
-        mc("An 'intelligent pig' is used to…", ["Inspect pipeline wall thickness and defects", "Pump oil", "Measure crude API", "Load tankers"], "It's an in-line inspection tool."),
+        mc("An 'intelligent pig' is used to…", ["Inspect pipeline wall thickness and defects", "Pump oil along the pipeline faster", "Measure the API gravity of the crude", "Load crude onto tankers at the terminal"], "It's an in-line inspection tool."),
         mc("Why do crude tanks often have floating roofs?", ["To minimise vapour space and emissions", "To increase capacity", "To heat the oil", "For helicopter landing"], "The roof floats on the liquid."),
-        num("A VLCC carries 2 million bbl. How many VLCC loads equal 30 million bbl?", 15, 0.01, "loads", "30 ÷ 2 = 15."),
+        num("A VLCC carries 2 million bbl. How many VLCC loads equal 30 million bbl?", 15, 0.01, "loads", "Loads = total volume ÷ cargo per load = 30 ÷ 2 = 15 VLCC loads."),
       ],
     },
     {
@@ -151,9 +154,9 @@ export const WELLHEAD_TO_CUSTOMER: Course = {
         "The LNG chain: liquefaction → shipping → storage → regasification.",
       ],
       quiz: [
-        mc("What does an amine unit remove?", ["H₂S and CO₂", "Water", "Mercury", "Ethane"], "It sweetens the gas."),
+        mc("What does an amine unit remove?", ["H₂S and CO₂", "Water", "Mercury", "Ethane"], "Amine solution absorbs the acid gases H₂S and CO₂, sweetening the gas so it meets pipeline and sales specifications."),
         mc("LNG is stored at about…", ["−162 °C", "0 °C", "−40 °C", "+15 °C"], "The boiling point of methane at atmospheric pressure."),
-        mc("LPG mainly consists of…", ["Propane and butane", "Methane", "Ethane only", "Pentanes plus"], "Liquefied petroleum gas."),
+        mc("LPG mainly consists of…", ["Propane and butane", "Methane", "Ethane only", "Pentanes plus"], "LPG is mainly propane and butane, which turn liquid under modest pressure, so they are stored and shipped as liquids."),
         mc("Why is gas dehydrated?", ["To prevent hydrates and corrosion", "To raise its heating value only", "To make LNG lighter", "To remove sulfur"], "Water forms hydrates and acids."),
       ],
     },
@@ -221,7 +224,7 @@ export const WELLHEAD_TO_CUSTOMER: Course = {
       quiz: [
         num("Crude SG 0.80. API?", 45.4, 0.1, "°API", "141.5 ÷ 0.8 = 176.9 − 131.5 = 45.4°."),
         num("API 30°. Specific gravity?", 0.876, 0.002, "—", "141.5 ÷ 161.5 = 0.876."),
-        mc("A sour crude contains relatively high…", ["Sulfur", "Water", "Methane", "Oxygen"], "Sour = high sulfur."),
+        mc("A sour crude contains relatively high…", ["Sulfur", "Water", "Methane", "Oxygen"], "Crude is called sour when its sulfur content is high (often above about 0.5 %). Sweet crude has little sulfur and is cheaper to refine."),
         mc("Why are heavy sour crudes usually cheaper?", ["They need more processing to make high-value products", "They are rarer", "They contain more gasoline", "They are easier to transport"], "Processing costs reduce their value."),
         mc("Which of these is a widely quoted crude benchmark?", ["Brent", "Henry Hub", "LPG", "Naphtha"], "Brent is a North Sea benchmark."),
       ],
@@ -295,7 +298,7 @@ export const WELLHEAD_TO_CUSTOMER: Course = {
         "Complexity determines crude flexibility and margin.",
       ],
       quiz: [
-        mc("Why is vacuum distillation used for atmospheric residue?", ["To separate heavy fractions without thermally cracking them", "To make LNG", "To add sulfur", "To produce crude oil"], "Low pressure lowers boiling points."),
+        mc("Why is vacuum distillation used for atmospheric residue?", ["To separate heavy fractions without thermally cracking them", "To liquefy natural gas for shipping as LNG", "To add sulfur back into the heavy fuel oil", "To turn refined products back into crude oil"], "Low pressure lowers boiling points."),
         mc("Which unit converts low-octane naphtha into high-octane reformate?", ["Catalytic reformer", "Coker", "Vacuum column", "Desalter"], "It also produces hydrogen."),
         mc("Hydrotreating mainly removes…", ["Sulfur and other contaminants", "Octane", "Water only", "Methane"], "Hydrogen reacts with sulfur compounds."),
         mc("Fluid catalytic cracking mainly produces…", ["Petrol and LPG from gas oil", "Bitumen", "Crude oil", "Coke only"], "FCC is a major petrol producer."),
@@ -371,8 +374,8 @@ export const WELLHEAD_TO_CUSTOMER: Course = {
       quiz: [
         mc("Ethylene and propylene are mainly produced in…", ["Steam crackers", "Atmospheric distillation", "LNG trains", "Desalters"], "They crack ethane, propane or naphtha."),
         mc("When future prices are higher than spot prices, the market is in…", ["Contango", "Backwardation", "Equilibrium", "Deflation"], "Contango encourages storage."),
-        mc("A crack spread measures…", ["Refining margin — product prices vs crude", "Pipeline tariffs", "Rig day rates", "API gravity"], "Products minus crude."),
-        mc("Which product is most used in aviation?", ["Jet fuel (kerosene)", "Diesel", "Bitumen", "LPG"], "Kerosene-type jet fuel."),
+        mc("A crack spread measures…", ["Refining margin — product prices vs crude", "Pipeline tariffs between two hubs", "Rig day rates versus total well cost", "The API gravity range of a crude blend"], "A crack spread is the value of the refined products minus the cost of the crude that made them, a quick indicator of refining margin."),
+        mc("Which product is most used in aviation?", ["Jet fuel (kerosene)", "Diesel", "Bitumen", "LPG"], "Commercial aircraft burn kerosene-type jet fuel (Jet A or Jet A-1). Aviation gasoline is used only by small piston-engine aircraft."),
       ],
     },
   ],

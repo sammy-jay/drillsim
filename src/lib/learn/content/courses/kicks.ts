@@ -15,7 +15,10 @@ export const KICKS: Course = {
     "Read SIDPP and SICP and calculate kick intensity and influx gradient",
     "Explain gas expansion and migration and their consequences",
   ],
-  practice: [{ href: "/simulator", label: "Detect and shut in a kick in the Rig Simulator" }],
+  practice: [
+    { href: "/simulator", label: "Detect and shut in a kick in the Rig Simulator" },
+    { href: "/training", label: "Kick drill: spot the kick, space out and shut in at the driller's console" },
+  ],
   lessons: [
     {
       slug: "causes",
@@ -151,7 +154,7 @@ export const KICKS: Course = {
         mc("After a drilling break, the correct immediate action is…", ["Stop, pick up, stop pumps and flow-check", "Drill faster", "Increase pump rate", "Pull out of the hole"], "Confirm whether the well is flowing."),
         mc("A drop in pump pressure with an increase in pump strokes suggests…", ["Lighter fluid entering the annulus", "A plugged bit", "Heavier mud", "Bit balling"], "U-tube effect from a lighter annulus."),
         num("Annular capacity 0.1 bbl/ft. How many feet does a 12 bbl influx occupy?", 120, 0.1, "ft", "12 ÷ 0.1 = 120 ft."),
-        mc("Why is kick detection harder in oil-based mud?", ["Gas dissolves in the oil", "OBM is heavier", "Pit sensors don't work", "It foams"], "Dissolved gas hides volume."),
+        mc("In oil-based mud, where does gas from a kick usually start to expand quickly?", ["Near surface, once the mud rises above the bubble point", "At the bit, as soon as the influx enters the well", "Evenly along the whole annulus from bit to surface", "Only inside the drill string, never the annulus"], "Gas dissolves in OBM and shows little pit gain until the mud rises to where pressure falls below its bubble point, often near surface. It then breaks out and expands fast, so careful pit monitoring and flow checks matter."),
       ],
     },
     {
@@ -227,7 +230,7 @@ export const KICKS: Course = {
         num("TVD 8,000 ft, MW 10.0 ppg, SIDPP 300 psi. Formation pressure?", 4460, 1, "psi", "300 + 0.052 × 10 × 8,000 = 300 + 4,160 = 4,460 psi."),
         mc("Why is SICP normally higher than SIDPP?", ["The annulus contains lighter influx", "The drill pipe is shorter", "The choke is open", "The bit is plugged"], "Lighter fluid in the annulus needs more surface pressure to balance."),
         num("MW gradient 0.6 psi/ft; SICP − SIDPP = 300 psi; influx height 600 ft. Influx gradient?", 0.1, 0.005, "psi/ft", "0.6 − 300/600 = 0.1 psi/ft — gas."),
-        mc("Which item must be installed before shutting in while tripping?", ["Full-opening safety valve on the drill pipe", "Bit", "Mud motor", "Float shoe"], "It closes the inside of the string."),
+        mc("Which item must be installed before shutting in while tripping?", ["Full-opening safety valve on the drill pipe", "A new bit on the end of the string", "A mud motor at the bottom of the BHA", "A float shoe on the bottom joint"], "It closes the inside of the string."),
       ],
     },
     {

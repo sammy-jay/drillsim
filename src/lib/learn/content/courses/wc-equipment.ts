@@ -14,6 +14,10 @@ export const WC_EQUIPMENT: Course = {
     "Calculate accumulator usable fluid volume",
     "Describe BOP function and pressure testing",
   ],
+  practice: [
+    { href: "/training", label: "Walk the rig to the BOP, choke manifold and accumulator" },
+    { href: "/well-control", label: "Well Control simulator" },
+  ],
   lessons: [
     {
       slug: "bop-stack",
@@ -72,7 +76,7 @@ export const WC_EQUIPMENT: Course = {
       ],
       quiz: [
         mc("Which preventer can seal on an open hole and around different pipe sizes?", ["Annular preventer", "Pipe rams", "Blind rams only", "Shear rams"], "Its rubber element can close on anything."),
-        mc("Blind shear rams are used to…", ["Cut the drill pipe and seal the well", "Hang off the string", "Seal only on 5\" pipe", "Measure pressure"], "A last-resort barrier."),
+        mc("Blind shear rams are used to…", ["Cut the drill pipe and seal the well", "Hang off the string", "Seal only on 5\" pipe", "Measure pressure"], "Blind shear rams cut through the drill pipe and seal the full bore. They are the last resort when the string cannot be cleared from the BOP."),
         mc("Why must tool joints not be opposite a ram when closing it?", ["The ram will not seal or shear properly", "Tool joints are too light", "It slows the closing", "Pressure will drop"], "Rams are sized for pipe body."),
         num("Pore pressure 9,000 psi at 12,000 ft, gas gradient 0.1 psi/ft. MASP (psi)?", 7800, 1, "psi", "9,000 − 1,200 = 7,800 psi."),
       ],
@@ -130,10 +134,10 @@ export const WC_EQUIPMENT: Course = {
         "IBOPs, FOSVs and gray valves stop flow up the string; diverters handle shallow gas.",
       ],
       quiz: [
-        mc("Why does a choke manifold have at least two adjustable chokes?", ["Redundancy if one erodes or plugs", "To double the flow", "One for mud, one for cement", "Regulation only"], "Flow can be switched."),
+        mc("Why does a choke manifold have at least two adjustable chokes?", ["Redundancy if one erodes or plugs", "To double the flow", "One for mud, one for cement", "Regulation only"], "Chokes erode or plug during a kill. A second adjustable choke lets the crew switch the flow over and keep control without stopping the kill."),
         mc("The kill line is used to…", ["Pump into the well below a closed BOP", "Vent gas to the flare", "Measure mud weight", "Cool the BOP"], "It provides a pumping route."),
-        mc("Gas 'blow-through' at the MGS happens when…", ["Vessel pressure exceeds the mud-seal hydrostatic", "Mud is too heavy", "Pump rate is low", "Choke is closed"], "Gas pushes through the liquid seal."),
-        mc("A diverter is used when…", ["Casing is not strong enough to shut in a shallow gas flow", "The well is dead", "Running casing", "The BOP is tested"], "It routes flow away rather than containing it."),
+        mc("Gas 'blow-through' at the MGS happens when…", ["Vessel pressure exceeds the mud-seal hydrostatic", "The kill mud is heavier than planned", "The pump rate is too low for the choke", "The choke has been fully closed"], "Gas pushes through the liquid seal."),
+        mc("A diverter is used when…", ["Casing is not strong enough to shut in a shallow gas flow", "The well is dead and the BOP is open", "Casing is being run through the BOP", "The BOP stack is being pressure tested"], "It routes flow away rather than containing it."),
       ],
     },
     {
@@ -199,7 +203,7 @@ export const WC_EQUIPMENT: Course = {
       ],
       quiz: [
         num("Precharge 1,000 psi, min 1,200 psi, operating 3,000 psi. Usable fraction of bottle volume?", 0.5, 0.005, "—", "0.833 − 0.333 = 0.5."),
-        mc("Why is a test plug installed before BOP pressure testing?", ["To isolate the casing and open hole from test pressure", "To measure mud weight", "To hang off pipe", "To speed up the test"], "Protects casing and shoe."),
+        mc("Why is a test plug installed before BOP pressure testing?", ["To isolate the casing and open hole from test pressure", "To measure mud weight inside the BOP stack", "To hang off the drill pipe in the wellhead", "To speed up the test by sealing the choke line"], "Protects casing and shoe."),
         mc("A function test proves that…", ["Each BOP component opens and closes from the control panels", "Seals hold pressure", "The casing is strong enough", "The accumulator precharge is correct"], "It's an operational check."),
         mc("A pit drill simulates…", ["A kick while drilling", "A fire", "A mud spill", "A crane lift"], "It trains rapid shut-in response."),
       ],

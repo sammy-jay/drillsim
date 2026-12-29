@@ -42,7 +42,11 @@ export function mc(q: string, options: string[], why: string): Question {
   return { kind: "mc", q, options: arr, answer: arr.indexOf(correct), why };
 }
 
-/** Numeric answer with absolute tolerance. */
+/**
+ * Numeric answer with absolute tolerance. The tolerance is never tighter than 0.5 % of the answer,
+ * so rounding an intermediate value (a buoyancy factor of 0.85, an ECD to one decimal) still
+ * passes, while a real mistake, such as not rounding a kill mud weight up, does not.
+ */
 export function num(q: string, answer: number, tolerance: number, unit: string, why: string): Question {
-  return { kind: "num", q, answer, tolerance, unit, why };
+  return { kind: "num", q, answer, tolerance: Math.max(tolerance, Math.abs(answer) * 0.005), unit, why };
 }

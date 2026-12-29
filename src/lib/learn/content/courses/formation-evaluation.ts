@@ -77,7 +77,7 @@ export const FORMATION_EVALUATION: Course = {
       quiz: [
         mc("A sudden increase in ROP is called a…", ["Drilling break", "Connection", "Trip", "Washout"], "A drilling break often indicates a softer or more porous formation."),
         num("Annular volume 520 bbl at 630 gpm. Lag time in minutes?", 34.7, 0.3, "min", "630 ÷ 42 = 15 bbl/min; 520 ÷ 15 = 34.7 min."),
-        mc("Connection gas indicates…", ["Static mud weight is close to pore pressure", "The bit is worn", "The mud is too heavy", "Losses"], "Gas enters when pumps stop and BHP falls to static."),
+        mc("Connection gas indicates…", ["Static mud weight is close to pore pressure", "The bit is worn and should be pulled", "The mud is much heavier than it needs to be", "Losses to the formation during the connection"], "Gas enters when pumps stop and BHP falls to static."),
         mc("Fluorescence of cuttings under UV light suggests…", ["Oil in the sample", "Salt", "Cement", "Water only"], "Oil fluoresces under ultraviolet light."),
       ],
     },
@@ -211,7 +211,7 @@ export const FORMATION_EVALUATION: Course = {
         "Cut-offs on porosity, Sw and shale volume define net pay.",
       ],
       quiz: [
-        mc("Why does clay make Archie unreliable?", ["Clay minerals conduct electricity, lowering resistivity", "Clay is radioactive", "Clay is too dense", "Clay contains no water"], "Extra conductivity from clays makes the rock look wetter than it is."),
+        mc("Why does clay make Archie unreliable?", ["Clay minerals conduct electricity, lowering resistivity", "Clay is radioactive, which upsets the resistivity tool", "Clay is denser than sand, so porosity reads high", "Clay holds no water, so saturation reads too low"], "Extra conductivity from clays makes the rock look wetter than it is."),
         num("Rw = 0.03, Rt = 30, φ = 0.25. Water saturation (a = 1, m = n = 2)?", 0.126, 0.003, "fraction", "Sw² = 0.03 ÷ (0.0625 × 30) = 0.016 → Sw = 0.126."),
         mc("In a zone where Sw = 1.0, the pores contain…", ["Only water", "Only oil", "Half oil", "Gas"], "Sw = 1 means fully water-filled."),
         mc("How can Rw be estimated from logs?", ["From a clean water-bearing zone where Sw = 1", "From the gamma ray alone", "From mud weight", "From the caliper"], "In a water zone, Rw = φ² × Rt."),
@@ -277,7 +277,7 @@ export const FORMATION_EVALUATION: Course = {
       quiz: [
         mc("Why are cores pulled slowly from the hole?", ["To avoid damaging the core and swabbing the well", "To save fuel", "Because core barrels are heavy", "To cool the bit"], "Fast pulling can swab in formation fluids and damage samples."),
         mc("Where two pressure-gradient lines intersect on a pressure–depth plot you find…", ["A fluid contact", "The casing shoe", "The bubble point", "The top of cement"], "The intersection marks a change in fluid."),
-        mc("PVT analysis of a fluid sample is used to…", ["Determine composition, GOR and bubble point", "Measure rock porosity", "Measure hole size", "Set bit nozzles"], "PVT describes fluid behaviour."),
+        mc("PVT analysis of a fluid sample is used to…", ["Determine composition, GOR and bubble point", "Measure rock porosity and permeability", "Check hole size against the caliper log", "Choose bit nozzles for the next section"], "PVT describes fluid behaviour."),
         num("Gas gradient 0.10 psi/ft. Pressure 3,500 psi at 7,000 ft. Pressure at 6,800 ft in the same gas column?", 3480, 1, "psi", "3,500 − 0.10 × 200 = 3,480 psi."),
       ],
     },

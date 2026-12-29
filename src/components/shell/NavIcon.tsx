@@ -9,6 +9,7 @@ import {
   ClipboardList,
   Cylinder,
   FlaskConical,
+  HardHat,
   Layers,
   Link2,
   Mountain,
@@ -42,6 +43,7 @@ const MAP = {
   cards: SquareStack,
   award: Award,
   field: Mountain,
+  training: HardHat,
 } as const;
 
 export function NavIcon({ name, ...props }: { name: NavItem["icon"] } & LucideProps) {

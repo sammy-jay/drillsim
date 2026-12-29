@@ -8,7 +8,8 @@ import { safeNext } from "@/lib/auth/definitions";
  * on every page, action and route handler that needs the user.
  */
 
-const PUBLIC_PATHS = new Set(["/", "/pricing", "/demo"]);
+// The metadata images have no file extension, so the static-file rule in the matcher misses them.
+const PUBLIC_PATHS = new Set(["/", "/pricing", "/demo", "/opengraph-image", "/apple-icon"]);
 const AUTH_PATHS = new Set(["/login", "/register"]);
 
 export async function proxy(request: NextRequest) {

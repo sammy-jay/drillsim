@@ -14,6 +14,9 @@ export const COMPLETIONS_COURSE: Course = {
     "Describe how a completion is run, spaced out, landed and tested",
     "Explain perforating methods and the importance of underbalance",
   ],
+  practice: [
+    { href: "/field", label: "Complete a well and bring it on stream in Field Life 3D" },
+  ],
   lessons: [
     {
       slug: "objectives-and-types",
@@ -77,7 +80,7 @@ export const COMPLETIONS_COURSE: Course = {
       ],
       quiz: [
         mc("Which part of the completion is designed to be replaceable?", ["Production tubing", "Production casing", "Cement", "Conductor"], "Tubing can be pulled in a workover."),
-        mc("A packer is used to…", ["Seal the tubing–casing annulus", "Hold the christmas tree", "Perforate casing", "Measure flow"], "It isolates the annulus."),
+        mc("A packer is used to…", ["Seal the tubing–casing annulus", "Hold the christmas tree", "Perforate casing", "Measure flow"], "A packer seals the annulus between tubing and casing, so produced fluid stays in the tubing and the casing is kept away from well pressure."),
         mc("Gravel packs and screens are forms of…", ["Sand control", "Artificial lift", "Perforating", "Corrosion control"], "They hold back formation sand."),
         mc("Which completion suits shale reservoirs?", ["Multi-stage fractured horizontal", "Open-hole vertical", "Single perforated zone", "Conductor-only"], "Shale needs many fractures along a lateral."),
       ],
@@ -150,8 +153,8 @@ export const COMPLETIONS_COURSE: Course = {
         "Nipples allow plugs and tools to be set; mind the minimum ID.",
       ],
       quiz: [
-        mc("What keeps an SCSSV open?", ["Hydraulic pressure in a control line from surface", "Well pressure only", "Electrical power", "Gravity"], "Loss of control pressure closes it."),
-        mc("A sliding sleeve allows…", ["Communication between tubing and annulus to be opened or closed", "Gas lift injection only", "Packers to be set", "Casing to be cemented"], "Used for circulating and zone selection."),
+        mc("What keeps an SCSSV open?", ["Hydraulic pressure in a control line from surface", "Well pressure acting under the flapper", "Electrical power supplied from the tree", "Gravity and a spring below the valve"], "Loss of control pressure closes it."),
+        mc("A sliding sleeve allows…", ["Communication between tubing and annulus to be opened or closed", "Gas-lift injection, but nothing else", "Packers to be set without dropping a ball", "Casing to be cemented through the tubing"], "Used for circulating and zone selection."),
         mc("Permanent packers are removed by…", ["Milling", "Pulling with the tubing", "Pressuring up", "Rotating 10 turns"], "They're designed to stay."),
         num("Tubing 12,000 ft heats up 60 °F (α = 6.9 × 10⁻⁶ /°F). Growth (ft)?", 4.97, 0.05, "ft", "12,000 × 6.9e-6 × 60 = 4.97 ft."),
       ],
@@ -219,10 +222,10 @@ export const COMPLETIONS_COURSE: Course = {
         "Dirty wells cause packer failures, stuck tools and formation damage.",
       ],
       quiz: [
-        mc("Why is a solvent wash used after oil-based mud?", ["To strip oil films so packers seal and brine stays clean", "To weight up the well", "To cement the casing", "To perforate"], "Oil films prevent good sealing."),
-        mc("Which brine can reach the highest density?", ["Zinc bromide blends", "Sodium chloride", "Potassium chloride", "Fresh water"], "Up to ~19 ppg."),
+        mc("Why is a solvent wash used after oil-based mud?", ["To strip oil films so packers seal and brine stays clean", "To weight up the well before perforating", "To cement the casing once the mud is out", "To fire the perforating guns on depth"], "Oil films prevent good sealing."),
+        mc("Which brine can reach the highest density?", ["Zinc bromide blends", "Sodium chloride", "Potassium chloride", "Fresh water"], "Zinc bromide blends reach about 19 ppg, higher than any sodium, potassium or calcium brine."),
         mc("The crystallisation point of a brine must be…", ["Below the lowest temperature it will experience", "Above reservoir temperature", "Equal to surface temperature", "Irrelevant"], "Otherwise salts precipitate."),
-        mc("Turbidity measured in NTU tells you…", ["How clear the fluid is", "Its density", "Its pH", "Its viscosity"], "Lower NTU = cleaner."),
+        mc("Turbidity measured in NTU tells you…", ["How clear the fluid is", "Its density", "Its pH", "Its viscosity"], "Turbidity measures how much light suspended solids scatter. Lower NTU means a cleaner fluid that will not plug the perforations or the formation."),
       ],
     },
     {
@@ -289,9 +292,9 @@ export const COMPLETIONS_COURSE: Course = {
         "Set packers and test tubing, annulus, SCSSV and tree; keep two barriers before removing the BOP.",
       ],
       quiz: [
-        mc("A torque-turn graph is used to…", ["Verify correct make-up of premium connections", "Measure mud weight", "Plot well trajectory", "Calculate space-out"], "It confirms shoulder and final torque."),
+        mc("A torque-turn graph is used to…", ["Verify correct make-up of premium connections", "Track mud weight while running tubing", "Plot the well trajectory from surveys", "Calculate the tubing space-out at the hanger"], "It confirms shoulder and final torque."),
         mc("Pup joints are used for…", ["Space-out", "Perforating", "Gas lift", "Sand control"], "They adjust string length."),
-        mc("Before nippling down the BOP after completion…", ["Two independent tested barriers must be in place", "The well must be flowing", "The packer must be unset", "The tree must be removed"], "Barrier policy applies."),
+        mc("Before nippling down the BOP after completion…", ["Two independent tested barriers must be in place", "The well must be flowing to clean up", "The packer must be unset and pulled", "The tree must be removed from the wellhead"], "Removing the BOP takes away a barrier, so two independent, tested barriers (for example a deep-set plug and a back-pressure valve in the tubing hanger) must hold the well first."),
         mc("Testing the annulus after setting the packer proves…", ["The packer and casing hold pressure", "The tubing is clean", "The SCSSV is open", "The perforations are open"], "The annulus test checks the packer seal."),
       ],
     },
@@ -336,7 +339,7 @@ export const COMPLETIONS_COURSE: Course = {
         h("Shot density and phasing"),
         p("More shots per foot and good phasing give more flow paths and reduce the pressure drop near the well. Typical values are 4–12 spf with 60° or 90° phasing. In sand-prone wells, more and larger holes reduce flow velocity per hole and help limit sand production."),
         ex("Total perforations", ["Interval 60 ft", "Shot density 6 spf"], ["Shots = 60 × 6"], "360 perforations."),
-        check(num("Perforate 45 ft at 12 spf. Number of shots?", 540, 0.5, "shots", "45 × 12 = 540.")),
+        check(num("Perforate 45 ft at 12 spf. Number of shots?", 540, 0.5, "shots", "Shots = interval × shot density = 45 ft × 12 shots per foot = 540.")),
         h("Underbalanced perforating"),
         p("If wellbore pressure is lower than reservoir pressure when the guns fire, reservoir fluids surge into the well immediately, flushing the crushed zone and debris out of the tunnels. This **underbalance** greatly improves tunnel cleanliness and productivity. Too much underbalance can collapse weak rock or move the guns; the optimum depends on rock strength and permeability."),
         ex("Underbalance", ["Reservoir pressure 4,500 psi at 9,000 ft TVD", "Tubing filled with 8.4 ppg brine to surface; tree closed"], ["Hydrostatic = 0.052 × 8.4 × 9,000 = 3,931 psi", "Underbalance = 4,500 − 3,931"], "≈ 569 psi underbalance."),
@@ -354,10 +357,10 @@ export const COMPLETIONS_COURSE: Course = {
         "Underbalance cleans tunnels and improves productivity.",
       ],
       quiz: [
-        mc("Why perforate underbalanced?", ["Reservoir fluid surges in and cleans the tunnels", "To save explosives", "To weight up the well", "To strengthen the cement"], "Surge flow removes crushed debris."),
+        mc("Why perforate underbalanced?", ["Reservoir fluid surges in and cleans the tunnels", "So fewer charges are needed per foot", "So the well can be weighted up afterwards", "So the cement sheath gets stronger"], "Surge flow removes crushed debris."),
         mc("Big-hole charges are preferred for…", ["Gravel packing and sand control", "Maximum penetration", "Drilling", "Cementing"], "Large entrance holes reduce velocity and allow gravel placement."),
         num("Reservoir 5,000 psi at 10,000 ft; tubing full of 8.6 ppg brine. Underbalance (psi)?", 528, 1, "psi", "Hydrostatic 4,472 psi; 5,000 − 4,472 = 528 psi."),
-        mc("TCP stands for…", ["Tubing-conveyed perforating", "Total charge power", "Temporary casing plug", "Two-cone perforator"], "Guns run on tubing."),
+        mc("TCP stands for…", ["Tubing-conveyed perforating", "Total charge power", "Temporary casing plug", "Two-cone perforator"], "In tubing-conveyed perforating the guns are run on tubing or drill pipe, which allows long intervals and perforating underbalanced."),
         mc("Gun depth is correlated using…", ["Gamma-ray or casing collar locator logs", "Mud weight", "Pump strokes", "Survey azimuth"], "Correlation ensures holes are on target."),
       ],
     },

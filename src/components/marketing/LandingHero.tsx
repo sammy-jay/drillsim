@@ -109,18 +109,18 @@ export function LandingHero() {
               Learn to drill a well <span className="text-accent">by drilling one.</span>
             </h1>
             <p className="mt-5 max-w-xl text-[16px] leading-relaxed text-ink-2 [text-shadow:0_1px_16px_var(--canvas)] sm:text-[17px]">
-              Guided courses from the basics to well control, and the simulators to practise every idea: take the brake
-              on a live rig, build a kill sheet, size casing and run a field from seismic to first oil.
+              Guided courses from the basics to well control, scored rig drills and the engineering tools to plan a
+              well: take the brake on a live rig, shut in a kick, size casing and run a field from seismic to first oil.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/register" className="btn-3d inline-flex h-12 items-center gap-2 rounded-xl px-6 text-[14.5px] font-semibold">
                 Start learning free <ArrowRight size={16} />
               </Link>
-              <Link href="/pricing" className="btn-glass glass inline-flex h-12 items-center gap-2 rounded-xl px-6 text-[14.5px] font-medium">
-                See plans
+              <Link href="/demo" className="btn-glass glass inline-flex h-12 items-center gap-2 rounded-xl px-6 text-[14.5px] font-medium">
+                Try the 3D demo
               </Link>
             </div>
-            <p className="mt-4 text-[12.5px] text-ink-3">Free account · No card required · Works on any device</p>
+            <p className="mt-4 text-[12.5px] text-ink-3">Free account · No card required · Demo needs no sign-up</p>
           </div>
 
           {/* 2: the whole well */}

@@ -48,6 +48,8 @@ export function yearlySavingPct(currency: Currency) {
 
 export const FREE_FEATURES = [
   "Every simulator and engineering calculator",
+  "Rig training: walk the rig, hazard hunt and kick drill",
+  "Company workspaces with the instructor view",
   "Foundation-level courses in the Learning Center",
   "Glossary and spaced-repetition flashcards",
   "Daily drilling report editor",

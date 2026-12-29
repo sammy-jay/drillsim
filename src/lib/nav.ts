@@ -22,7 +22,8 @@ export type NavItem = {
     | "glossary"
     | "cards"
     | "award"
-    | "field";
+    | "field"
+    | "training";
   tags: string[];
 };
 
@@ -78,6 +79,15 @@ export const NAV: NavGroup[] = [
           "An immersive 3D oilfield campaign. Shoot seismic, map the trap, rig up onshore or offshore, drill up to four wells from one cellar, fish out what breaks, and produce through an EPF or FPSO.",
         icon: "field",
         tags: ["Live 3D", "Multi-well pad", "Fishing & sidetracks"],
+      },
+      {
+        href: "/training",
+        title: "Rig Training: Walk, Hazard Hunt & Kick Drill",
+        short: "Rig Training",
+        description:
+          "Walk the rig in first person, find the hazards on a land location and run a scored kick drill at the driller's console. Scores go to your company workspace.",
+        icon: "training",
+        tags: ["First person", "Scored drills", "Instructor view"],
       },
       {
         href: "/simulator",

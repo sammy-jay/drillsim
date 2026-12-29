@@ -14,6 +14,9 @@ export const VALUE_CHAIN: Course = {
     "Calculate simple project economics such as discounted cash flow, NPV and breakeven",
     "Discuss emissions reduction, carbon storage and hydrogen, and where well engineers fit in",
   ],
+  practice: [
+    { href: "/field", label: "Follow a field from seismic to production in Field Life 3D" },
+  ],
   lessons: [
     /* ------------------------------------------------------------------ */
     {
@@ -83,7 +86,7 @@ export const VALUE_CHAIN: Course = {
         mc("Which activity belongs to the downstream segment?", ["Refining crude oil into fuels", "Drilling an appraisal well", "Acquiring seismic data", "Operating a crude oil pipeline"], "Refining, blending and selling products are downstream activities."),
         mc("Why can pipeline capacity decide whether a field is developed?", ["Production has no value unless it can reach a market", "Pipelines set the reservoir pressure", "Pipelines determine the oil's API gravity", "Regulators forbid fields without pipelines"], "Without a route to market, produced hydrocarbons cannot be sold, so transport capacity and cost are part of the development decision."),
         mc("An appraisal well is drilled mainly to…", ["Measure the size and quality of a discovery", "Produce at maximum rate", "Inject CO₂ for storage", "Search for an entirely new basin"], "Appraisal wells reduce uncertainty about a discovery before committing to development."),
-        mc("Who usually owns and crews the drilling rig?", ["A drilling contractor hired by the operator", "The refinery", "The pipeline company", "The government"], "Operators hire drilling contractors, who own the rigs and employ the rig crews."),
+        mc("Who usually owns and crews the drilling rig?", ["A drilling contractor hired by the operator", "The service company that supplies the mud", "The operator's own production department", "The national regulator that issued the licence"], "Operators hire drilling contractors, who own the rigs and employ the rig crews."),
         num("A tanker carries 1,000,000 barrels of crude. Roughly how many cubic metres is that? (1 bbl ≈ 0.159 m³)", 159000, 500, "m³", "1,000,000 × 0.159 = 159,000 m³."),
       ],
     },
@@ -174,8 +177,8 @@ export const VALUE_CHAIN: Course = {
         mc("What converts kerogen into oil and gas?", ["Heat from burial over geological time", "Bacteria in the reservoir", "Seawater pressure", "Pumping during production"], "Thermal maturation — temperature acting over time — cracks kerogen into hydrocarbons."),
         num("Surface 15 °C, gradient 35 °C/km. Depth to the top of the oil window (60 °C)?", 1.29, 0.03, "km", "(60 − 15) ÷ 35 = 1.29 km."),
         mc("Which kerogen type is the source of most of the world's oil?", ["Type II (marine plankton)", "Type III (land plants)", "Type IV (inert)", "Graphite"], "Marine Type II kerogen is oil-prone and widespread in prolific basins."),
-        mc("Why are oxygen-poor bottom waters important for source rocks?", ["They stop bacteria destroying organic matter before burial", "They make the rock porous", "They raise the temperature", "They create traps"], "Without oxygen, organic matter is preserved instead of decaying."),
-        mc("A source rock buried at 220 °C is described as…", ["Overmature — it has little left to generate", "Immature", "In the oil window", "A seal"], "Above about 200 °C the kerogen is exhausted."),
+        mc("Why are oxygen-poor bottom waters important for source rocks?", ["They stop bacteria destroying organic matter before burial", "They dissolve minerals and make the rock porous", "They heat the sediment so kerogen matures faster", "They deposit salt that later becomes the seal"], "Without oxygen, organic matter is preserved instead of decaying."),
+        mc("A source rock buried at 220 °C is described as…", ["Overmature — it has little left to generate", "Immature — it has not started to generate", "In the oil window, generating mostly liquid oil", "Hardened into a seal for the reservoir below"], "Above about 200 °C the kerogen is exhausted."),
       ],
     },
 
@@ -256,9 +259,9 @@ export const VALUE_CHAIN: Course = {
         "Wells are needed in every stage, and abandonment is planned from the day a well is designed.",
       ],
       quiz: [
-        mc("What is the main purpose of a decision gate?", ["Decide whether information and economics justify the next investment", "Close the field permanently", "Choose a drilling contractor", "Set the oil price"], "Gates force a structured go / no-go review before larger commitments."),
+        mc("What is the main purpose of a decision gate?", ["Decide whether information and economics justify the next investment", "Approve the daily drilling programme for each shift", "Pick the cheapest contractor once the well is drilled", "Fix the oil price assumed for the life of the field"], "Gates force a structured go / no-go review before larger commitments."),
         mc("Water injection to maintain pressure is an example of…", ["Secondary recovery", "Primary recovery", "Tertiary recovery", "Exploration"], "Injecting water or gas to support pressure and sweep oil is secondary recovery."),
-        mc("Why is abandonment considered at the well design stage?", ["Casing and cement installed now must provide isolation long after production ends", "Abandonment is cheaper than drilling", "Regulators only inspect new wells", "It sets the drilling rate"], "Barriers placed during construction are part of the eventual permanent abandonment."),
+        mc("Why is abandonment considered at the well design stage?", ["Casing and cement installed now must provide isolation long after production ends", "Abandonment costs are paid upfront, which lowers the drilling budget", "Regulators inspect wells only while they are being drilled", "The abandonment plan sets the rate of penetration for each section"], "Barriers placed during construction are part of the eventual permanent abandonment."),
         num("A field has 200 million barrels in place and a total recovery factor of 40 %. How many barrels are recovered (in millions)?", 80, 0.5, "million bbl", "200 × 0.40 = 80 million barrels."),
         mc("What usually limits production during the plateau period?", ["Facility capacity", "The number of geologists", "Seismic resolution", "The licence area"], "On plateau, wells could deliver more but the facilities are full."),
       ],
@@ -434,7 +437,7 @@ export const VALUE_CHAIN: Course = {
         "Drilling and well skills are directly transferable to CCS, hydrogen storage and geothermal.",
       ],
       quiz: [
-        mc("Why is corrosion a particular concern for CO₂ injection wells?", ["CO₂ dissolved in water forms carbonic acid that attacks carbon steel", "CO₂ is heavier than steel", "CO₂ freezes the cement", "CO₂ removes all water"], "Wet CO₂ is corrosive, so materials and cement must resist acidic conditions."),
+        mc("Why is corrosion a particular concern for CO₂ injection wells?", ["CO₂ dissolved in water forms carbonic acid that attacks carbon steel", "CO₂ is denser than steel and erodes the tubing as it flows", "CO₂ freezes the cement sheath and cracks the casing", "CO₂ dries the well so completely that the steel turns brittle"], "Wet CO₂ is corrosive, so materials and cement must resist acidic conditions."),
         mc("Blue hydrogen differs from grey hydrogen because…", ["The CO₂ from reforming is captured and stored", "It is made by electrolysis", "It contains no hydrogen", "It is produced from coal only"], "Both use reforming; blue adds carbon capture and storage."),
         mc("Which is a direct (Scope 1) emission at a production site?", ["Gas flared at the facility", "Electricity bought from the grid", "Customers burning diesel", "Emissions from a supplier's factory"], "Flaring at your own facility is a direct operational emission."),
         num("A rig saves 50 m³ of diesel. At 2.7 t CO₂ per m³, how many tonnes of CO₂ are avoided?", 135, 1, "t", "50 × 2.7 = 135 tonnes."),

@@ -15,7 +15,10 @@ export const HSE_MANAGEMENT: Course = {
     "Build a simple bow-tie with threats, consequences and barriers",
     "Describe key occupational health and environmental controls",
   ],
-  practice: [{ href: "/reports", label: "Review the HSE section of a Daily Drilling Report" }],
+  practice: [
+    { href: "/reports", label: "Review the HSE section of a Daily Drilling Report" },
+    { href: "/training", label: "Hazard hunt: find the hazards on a land rig location" },
+  ],
   lessons: [
     {
       slug: "personal-safety",
@@ -90,7 +93,7 @@ export const HSE_MANAGEMENT: Course = {
         "TRIR/LTIF measure personal safety, not major-accident risk.",
       ],
       quiz: [
-        mc("A hot-work job near hydrocarbons requires…", ["A permit to work with gas testing", "Only gloves", "Nothing if quick", "A verbal OK"], "Hot work is high-risk."),
+        mc("A hot-work job near hydrocarbons requires…", ["A permit to work with gas testing", "Only gloves", "Nothing if quick", "A verbal OK"], "Sparks or flames near hydrocarbons can ignite gas, so hot work needs a permit to work with gas testing before and during the job."),
         mc("PPE is…", ["The last line of defence", "The most effective control", "Optional on rigs", "A substitute for permits"], "It protects only when other controls fail."),
         num("5 recordable injuries in 1,250,000 hours. TRIR per 200,000 hours?", 0.8, 0.01, "—", "5 × 200,000 ÷ 1,250,000 = 0.8."),
         mc("Who can use stop-work authority?", ["Anyone on site", "Only the toolpusher", "Only the company man", "Only HSE advisers"], "Everyone has the right and duty."),
@@ -157,9 +160,9 @@ export const HSE_MANAGEMENT: Course = {
       ],
       quiz: [
         mc("In the Swiss-cheese model, an accident occurs when…", ["Holes in several defences line up", "One person makes any mistake", "The cheese is removed", "PPE is not worn"], "All defences fail at the same time."),
-        mc("A near miss is…", ["An event that could have caused harm but didn't", "A minor injury", "A planned test", "A permit"], "Valuable learning opportunity."),
-        mc("'Normalisation of deviance' means…", ["Gradually accepting unsafe practices because nothing went wrong", "Following procedures strictly", "Reporting near misses", "Using PPE"], "A slow erosion of standards."),
-        mc("Why can low TRIR coexist with high blowout risk?", ["Personal safety metrics don't measure major-accident barriers", "TRIR measures blowouts", "Blowouts are personal incidents", "They are the same thing"], "Process safety needs its own indicators."),
+        mc("A near miss is…", ["An event that could have caused harm but didn't", "A minor injury treated with first aid", "A planned test of an alarm or drill", "A work permit issued at short notice"], "Valuable learning opportunity."),
+        mc("'Normalisation of deviance' means…", ["Gradually accepting unsafe practices because nothing went wrong", "Following procedures exactly as written, every time", "Reporting near misses so trends can be found", "Wearing the same PPE as everyone else on site"], "A slow erosion of standards."),
+        mc("Why can low TRIR coexist with high blowout risk?", ["Personal safety metrics don't measure major-accident barriers", "TRIR already counts blowouts as recordable injuries", "Blowouts are classed as personal-safety incidents", "Low TRIR and blowout risk are the same measure"], "Process safety needs its own indicators."),
       ],
     },
     {
@@ -200,7 +203,7 @@ export const HSE_MANAGEMENT: Course = {
         h("Risk matrices"),
         p("A risk matrix scores **likelihood** (e.g. 1 = very unlikely to 5 = likely) and **consequence** (1 = minor to 5 = catastrophic). Risk = likelihood × consequence. Cells are coloured: green (acceptable), yellow (reduce ALARP), red (intolerable — must reduce before proceeding)."),
         ex("Scoring a risk", ["Dropped object from the derrick", "Likelihood: 2 (unlikely) — after controls", "Consequence: 5 (fatality)"], ["Risk score = 2 × 5"], "10 — typically 'yellow': acceptable only if shown to be ALARP with all reasonable controls in place."),
-        check(num("Likelihood 3, consequence 4. Risk score?", 12, 0.01, "—", "3 × 4 = 12.")),
+        check(num("Likelihood 3, consequence 4. Risk score?", 12, 0.01, "—", "Risk score = likelihood × consequence = 3 × 4 = 12.")),
         h("ALARP"),
         p("A risk is **ALARP** when the cost (time, money, effort) of reducing it further would be grossly disproportionate to the benefit gained. ALARP doesn't mean 'zero risk', but it does mean you can't stop just because a risk is 'yellow' — reasonable improvements must be made."),
         h("Management of change"),
@@ -274,7 +277,7 @@ export const HSE_MANAGEMENT: Course = {
         h("Escalation factors"),
         p("Something can weaken a barrier: a BOP not tested, a pit alarm switched off, a crew not trained, fatigue on night shift. These **escalation factors** have their own controls (escalation factor barriers) — maintenance, testing, training, supervision."),
         key("A bow-tie is a living tool. Use it to check that every barrier exists, works and is owned — especially before critical operations."),
-        check(mc("Which side of the bow-tie shows mitigation barriers?", ["Right side (between top event and consequences)", "Left side", "The centre", "Above the hazard"], "Mitigation acts after the top event.")),
+        check(mc("Which side of the bow-tie shows mitigation barriers?", ["Right side (between top event and consequences)", "Left side (between threats and the top event)", "The centre, on the top event itself", "Above the hazard, at the top of the diagram"], "Mitigation acts after the top event.")),
         ex("Counting barriers", ["Threat: swabbing — 3 prevention barriers", "Consequence: blowout — 3 mitigation barriers"], ["Barriers between swab and blowout = 3 + 3"], "6 barriers on that path. If any are degraded, the path is weaker — check status before tripping."),
         field("Many rigs post simplified bow-ties for major hazards in the doghouse and review barrier status during pre-tour meetings."),
         mistake("Listing 'be careful' or 'PPE' as barriers to a blowout. They don't stop the sequence."),
@@ -290,7 +293,7 @@ export const HSE_MANAGEMENT: Course = {
       quiz: [
         mc("In a well-control bow-tie, the top event is…", ["Loss of well control", "A drilling break", "Mud weight", "The BOP"], "The moment control is lost."),
         mc("A trip tank is best described as a…", ["Prevention barrier", "Mitigation barrier", "Consequence", "Top event"], "It helps detect influx before control is lost."),
-        mc("Which is an escalation factor?", ["An untested BOP", "A passing BOP test", "A trained crew", "A working pit alarm"], "It weakens a barrier."),
+        mc("Which is an escalation factor?", ["An untested BOP", "A passing BOP test", "A trained crew", "A working pit alarm"], "An escalation factor is a condition that makes a barrier more likely to fail. An untested BOP may not close when it is needed."),
         mc("A good barrier must be…", ["Independent and able to stop the sequence on its own", "Just a reminder", "Dependent on another barrier", "Unverified"], "Barriers must be effective alone."),
       ],
     },
@@ -358,10 +361,10 @@ export const HSE_MANAGEMENT: Course = {
         "Reduce emissions: power, flaring, methane leaks.",
       ],
       quiz: [
-        mc("A safety data sheet (SDS) provides…", ["Hazards and safe handling information for a chemical", "Mud weight", "Rig schedule", "Bit records"], "Essential for chemical safety."),
+        mc("A safety data sheet (SDS) provides…", ["Hazards and safe handling information for a chemical", "Mud weight and rheology for the section", "The rig schedule for the coming week", "Bit records and dull grades for each run"], "Essential for chemical safety."),
         mc("Oil-based mud cuttings are commonly…", ["Treated or shipped for disposal", "Discharged anywhere", "Burned on site without controls", "Used as fuel in engines"], "Regulations restrict their discharge."),
         mc("Which is a key method to reduce methane emissions?", ["Leak detection and repair (LDAR)", "More flaring", "Higher mud weight", "Longer shifts"], "Finding and fixing leaks."),
-        mc("Fatigue is controlled by…", ["Limits on working hours and adequate rest", "More PPE", "Higher pay", "Ignoring it"], "Hours limits and rest are key."),
+        mc("Fatigue is controlled by…", ["Limits on working hours and adequate rest", "Issuing extra PPE to tired workers", "Paying overtime for longer shifts", "Extra coffee breaks on night shifts"], "Hours limits and rest are key."),
       ],
     },
   ],

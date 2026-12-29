@@ -15,6 +15,9 @@ export const PRODUCTION: Course = {
     "Describe primary, secondary and enhanced recovery and basic surface processing",
     "Explain intervention types and the principles of plugging and abandonment",
   ],
+  practice: [
+    { href: "/field", label: "Produce through an EPF or FPSO in Field Life 3D" },
+  ],
   lessons: [
     {
       slug: "inflow-outflow",
@@ -75,7 +78,7 @@ export const PRODUCTION: Course = {
         mc("A positive skin indicates…", ["Near-wellbore damage", "Stimulation", "High permeability", "Gas cap"], "Extra pressure drop from damage."),
         mc("If the IPR and outflow curves do not intersect…", ["The well cannot flow naturally", "The well flows at AOF", "Skin is negative", "The reservoir is gas"], "Artificial lift is needed."),
         num("PI 2.0 bbl/d/psi, reservoir 3,200 psi. Absolute open flow (bbl/d) for a straight-line IPR?", 6400, 1, "bbl/d", "2.0 × 3,200 = 6,400 bbl/d."),
-        mc("Nodal analysis is used to…", ["Combine inflow and outflow to find and optimise the operating point", "Plan casing depths", "Calculate kill mud", "Grade drill bits"], "It's the core production-engineering tool."),
+        mc("Nodal analysis is used to…", ["Combine inflow and outflow to find and optimise the operating point", "Plan casing setting depths from pore pressure", "Calculate kill mud weight after a kick", "Grade drill bits from their dull condition"], "It's the core production-engineering tool."),
       ],
     },
     {
@@ -134,7 +137,7 @@ export const PRODUCTION: Course = {
       ],
       quiz: [
         mc("Which lift method is best suited to high liquid rates with high water cut?", ["ESP", "Plunger lift", "Rod pump", "Jet pump"], "ESPs handle large volumes."),
-        mc("Gas lift works by…", ["Reducing the density of the fluid column in the tubing", "Heating the oil", "Fracturing the rock", "Pumping with rods"], "Lighter column = lower bottom-hole pressure needed."),
+        mc("Gas lift works by…", ["Reducing the density of the fluid column in the tubing", "Heating the oil so it flows more easily", "Fracturing the rock near the wellbore", "Driving a pump with rods from surface"], "Lighter column = lower bottom-hole pressure needed."),
         mc("PCPs are favoured for…", ["Viscous, heavy oil with sand", "Very hot gas wells", "Deep offshore wells only", "Dry gas"], "The rotor–stator design handles solids and viscosity."),
         num("Discharge 3,000 psi, intake 800 psi, gradient 0.44 psi/ft. Pump head (ft)?", 5000, 1, "ft", "2,200 ÷ 0.44 = 5,000 ft."),
       ],
@@ -196,10 +199,10 @@ export const PRODUCTION: Course = {
         "Multi-stage fracturing makes shale wells economic.",
       ],
       quiz: [
-        mc("Proppant is used to…", ["Hold the fracture open after pumping stops", "Dissolve rock", "Seal the casing", "Lift oil"], "It keeps the crack conductive."),
+        mc("Proppant is used to…", ["Hold the fracture open after pumping stops", "Dissolve the rock along the fracture", "Seal the casing above the perforations", "Lift oil up the tubing to surface"], "It keeps the crack conductive."),
         mc("Matrix acidising is pumped…", ["Below fracture pressure", "Above fracture pressure", "At zero pressure", "Only in gas wells"], "Acid must enter the pores, not fracture the rock."),
         mc("Hydraulic fractures generally grow perpendicular to…", ["The minimum horizontal stress", "The maximum horizontal stress", "Vertical stress always", "The wellbore azimuth"], "Rock opens against the least stress."),
-        mc("Which acid system is used in sandstone to dissolve clays?", ["HCl–HF (mud acid)", "Acetic acid only", "Sulfuric acid", "Pure HCl"], "HF attacks silicates."),
+        mc("Which acid system is used in sandstone to dissolve clays?", ["HCl–HF (mud acid)", "Acetic acid only", "Sulfuric acid", "Pure HCl"], "HF dissolves clays and other silicates that block sandstone pores; the HCl in the blend keeps reaction products in solution. HCl alone does not dissolve clay."),
         num("Fracture pressure 6,500 psi at 8,000 ft; fluid 8.4 ppg; friction 1,500 psi. Surface pressure (psi)?", 4506, 3, "psi", "Hydrostatic 3,494; 6,500 − 3,494 + 1,500 = 4,506 psi."),
       ],
     },
@@ -269,7 +272,7 @@ export const PRODUCTION: Course = {
       ],
       quiz: [
         mc("Which primary drive usually gives the highest oil recovery?", ["Strong water drive", "Solution gas drive", "Rock compaction", "No drive"], "Aquifer support maintains pressure and sweeps oil."),
-        mc("Polymer flooding improves recovery by…", ["Thickening injected water to improve sweep", "Heating the oil", "Fracturing the reservoir", "Dissolving carbonates"], "Better mobility ratio."),
+        mc("Polymer flooding improves recovery by…", ["Thickening injected water to improve sweep", "Heating the oil", "Fracturing the reservoir", "Dissolving carbonates"], "Polymer makes the injected water more viscous, so it advances at a speed closer to the oil instead of fingering past it, and sweep improves."),
         mc("SAGD is a form of…", ["Thermal EOR", "Gas lift", "Waterflooding", "Acidising"], "Steam-assisted gravity drainage."),
         mc("What does a three-phase separator separate?", ["Gas, oil and water", "Sand, oil and gas only", "Crude into fractions", "Mud and cuttings"], "Basic production separation."),
       ],
@@ -339,9 +342,9 @@ export const PRODUCTION: Course = {
       ],
       quiz: [
         mc("Which intervention method can circulate fluids and push tools in horizontal wells?", ["Coiled tubing", "Slickline", "E-line without tractor", "Rod pump"], "CT is continuous and pumpable."),
-        mc("A permanent abandonment barrier must cover…", ["The full cross-section — inside and behind casing", "Only inside the tubing", "Only the annulus", "Only the wellhead"], "Leak paths outside casing must also be sealed."),
+        mc("A permanent abandonment barrier must cover…", ["The full cross-section — inside and behind casing", "Only the inside of the tubing", "Only the annulus behind the casing", "Only the wellhead at surface"], "Leak paths outside casing must also be sealed."),
         num("Plug length 250 ft in casing with 0.0558 bbl/ft capacity. Cement volume (bbl), no excess?", 13.95, 0.05, "bbl", "250 × 0.0558 = 13.95 bbl."),
-        mc("Slickline is mainly used for…", ["Mechanical tasks like setting plugs and gauges", "Pumping acid", "Pulling tubing", "Fracturing"], "It's a solid wire with no data or circulation."),
+        mc("Slickline is mainly used for…", ["Mechanical tasks like setting plugs and gauges", "Pumping acid into the reservoir", "Pulling the tubing string out", "Fracturing tight formations"], "It's a solid wire with no data or circulation."),
       ],
     },
   ],

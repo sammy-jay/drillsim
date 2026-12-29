@@ -18,6 +18,7 @@ export const RIG_SYSTEMS: Course = {
   practice: [
     { href: "/simulator", label: "Drive the Rig Simulator console" },
     { href: "/volumes", label: "Pump output & circulation volumes" },
+    { href: "/training", label: "Walk the rig floor, pits and pumps in first person" },
   ],
   lessons: [
     {
@@ -93,7 +94,7 @@ export const RIG_SYSTEMS: Course = {
       quiz: [
         mc("Mud pumps, shale shakers and pits belong to which system?", ["Circulating", "Hoisting", "Rotating", "Power"], "They move and clean the drilling fluid."),
         mc("The BOP stack is part of the…", ["Well-control system", "Rotating system", "Hoisting system", "Power system"], "The BOP closes in the well to control influxes."),
-        mc("Why is a connection a moment of increased kick risk?", ["Pumps are off, so bottomhole pressure drops by the circulating friction", "The bit is removed", "The BOP is opened", "Mud weight doubles"], "Without circulation, pressure falls back to static mud weight."),
+        mc("Why is a connection a moment of increased kick risk?", ["Pumps are off, so bottomhole pressure drops by the circulating friction", "The bit is lifted off bottom and the hole collapses", "The BOP is opened to let the new stand through", "Mud weight drops as cuttings settle out of the annulus"], "Without circulation, pressure falls back to static mud weight."),
         num("The string weighs 250 klbf and the hookload while drilling reads 220 klbf. What is the weight on bit?", 30, 0.1, "klbf", "WOB = 250 − 220 = 30 klbf."),
         mc("A slow drop in standpipe pressure at constant pump rate most likely points to the…", ["Circulating system — a washout in the string", "Power system", "Hoisting system", "Well-control system only"], "Flow escaping through a hole lowers pump pressure."),
       ],
@@ -160,7 +161,7 @@ export const RIG_SYSTEMS: Course = {
         "Masts and derricks are rated for hook, setback and wind loads; the heaviest load sets rig size.",
       ],
       quiz: [
-        mc("Why does a land location need a cellar?", ["To house the wellhead and BOP below the rig floor", "To store diesel", "For crew quarters", "To hold cuttings"], "The cellar gives space for wellhead equipment at ground level."),
+        mc("Why does a land location need a cellar?", ["To house the wellhead and BOP below the rig floor", "To store diesel safely away from the rig", "To give the crew shelter during gas alarms", "To collect cuttings before they reach the shakers"], "The cellar gives space for wellhead equipment at ground level."),
         mc("A mast differs from a derrick because it…", ["Is raised as a pre-assembled unit", "Cannot carry pipe", "Is only used offshore", "Has no rating"], "Masts are erected as a unit, making rig moves faster."),
         mc("Where is the BOP located on a semi-submersible rig?", ["On the seabed (subsea BOP)", "On the rig floor", "In the derrick", "There is none"], "Floating rigs place the BOP on the seabed wellhead."),
         num("Heaviest casing buoyed weight 380 klbf plus 120 klbf overpull margin. Minimum hook-load rating needed in klbf?", 500, 0.5, "klbf", "380 + 120 = 500 klbf."),
@@ -221,7 +222,7 @@ export const RIG_SYSTEMS: Course = {
       quiz: [
         mc("What holds the drill string in the rotary table during a connection?", ["Slips", "Tongs", "The swivel", "The kelly cock"], "Slips wedge the pipe so it hangs from the rotary table."),
         num("A tong with a 4 ft arm is pulled with 5,500 lbf. Torque in ft·lbf?", 22000, 1, "ft·lbf", "5,500 × 4 = 22,000 ft·lbf."),
-        mc("Why keep a full-opening safety valve on the rig floor?", ["To stab into the string and stop flow if a kick occurs while tripping", "To measure torque", "To hold the slips", "To cool the top drive"], "It closes the inside of the string quickly."),
+        mc("Why keep a full-opening safety valve on the rig floor?", ["To stab into the string and stop flow if a kick occurs while tripping", "To measure torque on connections during make-up", "To hold the string in the rotary while the slips are out", "To cool the top drive between connections"], "It closes the inside of the string quickly."),
         mc("Under-torqued connections can…", ["Leak, back off or wash out", "Make pipe stronger", "Increase ROP", "Lower mud weight"], "Insufficient make-up compromises sealing and strength."),
       ],
     },
@@ -284,7 +285,7 @@ export const RIG_SYSTEMS: Course = {
       quiz: [
         num("Hook load 250,000 lbf on 10 lines with E = 0.81. Fast-line tension?", 30864, 250, "lbf", "250,000 ÷ 8.1 = 30,864 lbf."),
         mc("Where does the weight indicator usually take its measurement?", ["At the deadline anchor", "At the bit", "In the mud pits", "At the crown block sheaves"], "Deadline tension, scaled by line count, gives hookload."),
-        mc("Why does the drawworks need an auxiliary brake?", ["To absorb energy when lowering heavy loads without overheating the main brake", "To rotate the string", "To pump mud", "To close the BOP"], "Eddy-current or hydraulic brakes share the braking load."),
+        mc("Why does the drawworks need an auxiliary brake?", ["To absorb energy when lowering heavy loads without overheating the main brake", "To rotate the string slowly during a connection", "To drive the mud pumps when the engines are off", "To close the BOP if rig power is lost"], "Eddy-current or hydraulic brakes share the braking load."),
         num("Hook load 300,000 lbf, 12 lines, E = 0.77. Derrick load (lbf)?", 357468, 500, "lbf", "Fast = 300,000 ÷ 9.24 = 32,468; dead = 25,000; total = 357,468 lbf."),
         mc("Restringing from 10 to 12 lines will…", ["Reduce line tension but slow hoisting", "Increase line tension", "Speed up tripping", "Have no effect"], "More lines share the load but require more line per foot of travel."),
       ],
@@ -337,9 +338,9 @@ export const RIG_SYSTEMS: Course = {
         "Remove lines with broken wires, kinks, crushing, corrosion or heat damage.",
       ],
       quiz: [
-        mc("What is the purpose of slipping and cutting the drilling line?", ["Move wear points along the line and remove worn sections", "Increase hook load", "Change the number of lines", "Lubricate the sheaves"], "Slipping spreads wear; cutting removes the most worn line."),
+        mc("What is the purpose of slipping and cutting the drilling line?", ["Move wear points along the line and remove worn sections", "Increase hook load capacity by adding lines", "Change the lay of the rope so it stops spinning", "Lubricate the sheaves as new line runs over them"], "Slipping spreads wear; cutting removes the most worn line."),
         num("Breaking strength 228,000 lbf; required DF 3. Maximum allowed fast-line tension?", 76000, 1, "lbf", "228,000 ÷ 3 = 76,000 lbf."),
-        mc("'Birdcaging' of a wire rope means…", ["Strands opening out — the line must be removed", "Normal wear", "A lubrication method", "A type of lay"], "Birdcaging is a serious defect."),
+        mc("'Birdcaging' of a wire rope means…", ["Strands opening out — the line must be removed", "Normal wear, fixed at the next slip and cut", "A lubrication method for the rope's core", "A rope lay used on the deadline anchor"], "Birdcaging is a serious defect."),
         mc("Ton-miles measure…", ["Work done by the drilling line", "Mud weight", "Hole depth", "Pump efficiency"], "Load multiplied by distance travelled."),
       ],
     },

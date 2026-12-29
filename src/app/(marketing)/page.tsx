@@ -3,21 +3,30 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import {
   ArrowRight,
+  BadgeCheck,
   BookOpenCheck,
   Briefcase,
+  Building2,
   CloudUpload,
+  FolderOpen,
+  Footprints,
   GraduationCap,
   HardHat,
+  History,
   Layers3,
   MonitorPlay,
   Presentation,
+  ScanSearch,
   ShieldCheck,
+  Siren,
+  UserCheck,
   UserPlus,
 } from "lucide-react";
 import { LandingHero } from "@/components/marketing/LandingHero";
 import { RigScene } from "@/components/three/RigScene";
 import { Tilt } from "@/components/ui/Tilt";
 import { NavIcon } from "@/components/shell/NavIcon";
+import { Badge } from "@/components/ui/Stat";
 import { RegionalPricing, RegionalPricingFallback } from "@/components/marketing/RegionalPricing";
 import { NAV, type NavItem } from "@/lib/nav";
 import { PATHS, TOTALS } from "@/lib/learn/catalog";
@@ -25,7 +34,7 @@ import { PATHS, TOTALS } from "@/lib/learn/catalog";
 export const metadata: Metadata = {
   title: { absolute: "DrillSim · Learn drilling engineering by doing it" },
   description:
-    "Hands-on drilling engineering simulators and a structured learning center: live rig simulator, kill sheets, hydraulics, trajectory, casing design, plus guided courses, exams and certificates.",
+    "Learn drilling engineering by doing it: guided courses with quizzes, exams and certificates, a live 3D rig, scored kick drills and hazard hunts, and the engineering tools to plan a well. Company workspaces let instructors track every trainee.",
 };
 
 const MODULES: NavItem[] = NAV.flatMap((g) => g.items);
@@ -71,9 +80,63 @@ const STEPS = [
   },
   {
     icon: CloudUpload,
-    title: "Progress follows you",
-    body: "Lessons, quiz scores, reports and plots are saved to your account and available on any device.",
+    title: "Your work is saved",
+    body: "Lessons, scores, reports, well plots, field projects and every engineering input are saved to your account and reopen as you left them.",
   },
+];
+
+const DRILLS = [
+  {
+    icon: Footprints,
+    title: "Walk the rig",
+    body: "Move around a land rig in first person: drill floor, mud pits, pumps, BOP and choke manifold. Click any piece of equipment to see what it is and what it does.",
+    meta: "Free roam · Clickable equipment guide",
+  },
+  {
+    icon: ScanSearch,
+    title: "Hazard hunt",
+    body: "Eleven hazards are hidden on the location, from a blocked escape route to smoking near the pits. Flag them against the clock without flagging safe work.",
+    meta: "Scored on hazards found, time and accuracy",
+  },
+  {
+    icon: Siren,
+    title: "Kick drill",
+    body: "Drill ahead at the driller's console until the pit gain and flow alarms go. Space out, stop the pumps, flow check and shut in, then read the pressures and work out the kill mud.",
+    meta: "Scored on detection, kick size, sequence and readings",
+  },
+];
+
+const KICK_STEPS = ["Stop rotating", "Space out", "Pumps off", "Flow check", "Shut in", "Open HCR", "Notify", "Record SIDPP / SICP"];
+
+const TEAM_FEATURES = [
+  {
+    icon: UserCheck,
+    title: "Instructor view",
+    body: "Best kick-drill and hazard-hunt scores for every trainee, with the full breakdown of each attempt and when they last practised.",
+  },
+  {
+    icon: Building2,
+    title: "Company workspaces",
+    body: "Invite your crew, class or graduate intake with a link. Owners and admins manage members and roles.",
+  },
+  {
+    icon: FolderOpen,
+    title: "One well library",
+    body: "Share surveys, casing programmes, formation tops and logs, so everyone works from the same well.",
+  },
+  {
+    icon: History,
+    title: "Activity log and time travel",
+    body: "Every change to a shared field project is logged. Step back to any point to review a decision or restart from it.",
+  },
+];
+
+/** Illustrative rows for the instructor-view preview. Not real users. */
+const EXAMPLE_TRAINEES: [string, number, number, string][] = [
+  ["Trainee A", 96, 91, "Today"],
+  ["Trainee B", 88, 94, "Today"],
+  ["Trainee C", 74, 82, "Yesterday"],
+  ["Trainee D", 61, 0, "3 days ago"],
 ];
 
 const FAQ = [
@@ -84,6 +147,14 @@ const FAQ = [
   {
     q: "Is it suitable if I have no oil and gas background?",
     a: "Yes. The Industry Foundations path starts from how oil and gas form and explains every term the first time it appears. Each lesson has a short quiz so you know when you are ready to move on.",
+  },
+  {
+    q: "Does DrillSim replace IWCF or IADC well-control certification?",
+    a: "No. DrillSim is preparation and refresher practice. It helps you understand the theory, drill the shut-in sequence and work kill sheets before and after an accredited course, but it does not issue an accredited certificate. Our path certificates show which DrillSim courses you have completed.",
+  },
+  {
+    q: "Can I use DrillSim with my team or class?",
+    a: "Yes. Create a company workspace and invite people with a link. Members share a library of wells and field projects, and owners and admins see every trainee's kick-drill and hazard-hunt scores in the instructor view.",
   },
   {
     q: "How are payments handled?",
@@ -99,7 +170,7 @@ const FAQ = [
   },
   {
     q: "Is my progress saved if I switch devices?",
-    a: "Yes. When you are signed in, lesson progress, quiz and exam scores, flashcards, saved drilling reports and well-plot data are synced to your account automatically.",
+    a: "Yes. When you are signed in, lesson progress, quiz and exam scores, flashcards, drilling reports, field projects and the inputs of every engineering tool are synced to your account automatically. Open a tool on another device and it is exactly as you left it.",
   },
 ];
 
@@ -236,14 +307,130 @@ export default function Landing() {
         </div>
       </section>
 
+      {/* Rig training */}
+      <section id="training" className="mx-auto w-full max-w-[1240px] scroll-mt-20 px-4 py-20 sm:px-8">
+        <SectionHead
+          eyebrow="Rig training"
+          title="Practise the moments that matter, then prove it"
+          body="Three scored drills on a full 3D land rig. Every attempt is scored out of 100 with a breakdown of what went well and what to work on, and the best scores go to your company workspace."
+        />
+        <div className="mt-10 grid gap-3 lg:grid-cols-3">
+          {DRILLS.map(({ icon: Icon, title, body, meta }) => (
+            <Tilt key={title} className="surface-3d flex flex-col rounded-2xl border border-line p-6">
+              <span className="icon-3d pop size-12">
+                <Icon size={21} strokeWidth={1.8} />
+              </span>
+              <h3 className="pop-sm mt-5 text-[16.5px] font-semibold tracking-tight text-ink">{title}</h3>
+              <p className="mt-1.5 flex-1 text-[13.5px] leading-relaxed text-ink-2">{body}</p>
+              <div className="mt-4 text-[12px] font-medium text-ink-3">{meta}</div>
+            </Tilt>
+          ))}
+        </div>
+        <div className="surface-3d mt-3 rounded-2xl border border-line p-5">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-3">The kick drill sequence</div>
+          <ol className="mt-3 flex flex-wrap gap-2">
+            {KICK_STEPS.map((s, i) => (
+              <li key={s} className="inline-flex items-center gap-2 rounded-lg bg-panel-2 px-2.5 py-1.5 text-[12.5px] text-ink-2 ring-1 ring-inset ring-line">
+                <span className="num grid size-5 place-items-center rounded-md bg-accent-soft text-[11px] font-semibold text-accent">{i + 1}</span>
+                {s}
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 text-[12.5px] leading-relaxed text-ink-3">
+            The influx, shut-in pressures and kill sheet come from the same well model as the simulators, so the numbers
+            behave like a real well.
+          </p>
+        </div>
+        <div className="mt-8 flex flex-wrap gap-3">
+          <Link href="/register" className={primary}>
+            Start a drill <ArrowRight size={16} />
+          </Link>
+          <Link href="#teams" className={secondary}>
+            Training a team?
+          </Link>
+        </div>
+      </section>
+
+      {/* Teams */}
+      <section id="teams" className="relative scroll-mt-20 overflow-hidden border-y border-line bg-panel/40">
+        <div className="relative mx-auto grid w-full max-w-[1240px] items-center gap-12 px-4 py-20 sm:px-8 lg:grid-cols-[1fr_1fr]">
+          <div>
+            <SectionHead
+              eyebrow="For companies, colleges and training providers"
+              title="See who is ready, not just who logged in"
+              body="Put your crew, class or graduate intake in one workspace. They learn and drill on their own time; you see their scores, where they struggle and when they last practised."
+            />
+            <ul className="mt-8 grid gap-3 sm:grid-cols-2">
+              {TEAM_FEATURES.map(({ icon: Icon, title, body }) => (
+                <li key={title} className="surface-3d rounded-xl border border-line p-4">
+                  <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
+                    <Icon size={16} className="text-accent" /> {title}
+                  </div>
+                  <p className="mt-1 text-[13px] leading-relaxed text-ink-2">{body}</p>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link href="/register" className={primary}>
+                Set up a workspace <ArrowRight size={16} />
+              </Link>
+            </div>
+            <p className="mt-3 text-[12.5px] text-ink-3">Workspaces, the rig training and the instructor view are included on every plan.</p>
+          </div>
+
+          <figure className="surface-3d overflow-hidden rounded-2xl border border-line shadow-[var(--shadow-3d-lift)]">
+            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+              <div>
+                <div className="text-[14px] font-semibold text-ink">Training</div>
+                <div className="text-[12px] text-ink-3">Best scores per trainee</div>
+              </div>
+              <span className="rounded-md bg-panel-2 px-2 py-0.5 text-[11px] font-medium text-ink-3 ring-1 ring-inset ring-line">Example workspace</span>
+            </div>
+            <table className="w-full text-[13px]">
+              <thead className="bg-panel-2 text-left text-[11.5px] text-ink-3">
+                <tr>
+                  <th className="px-4 py-2 font-medium sm:px-5">Trainee</th>
+                  <th className="px-2 py-2 font-medium">Kick drill</th>
+                  <th className="px-2 py-2 font-medium">Hazard hunt</th>
+                  <th className="hidden px-5 py-2 text-right font-medium sm:table-cell">Last active</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {EXAMPLE_TRAINEES.map(([name, kick, hunt, when]) => (
+                  <tr key={name}>
+                    <td className="whitespace-nowrap px-4 py-3 font-medium text-ink sm:px-5">{name}</td>
+                    {[kick, hunt].map((v, i) => (
+                      <td key={i} className="px-2 py-3">
+                        {v ? (
+                          <div className="flex items-center gap-2.5">
+                            <span className="num w-7 text-right text-[15px] font-semibold text-ink">{v}</span>
+                            {v >= 70 ? <Badge status="good">Passed</Badge> : <Badge status="warning">Not yet</Badge>}
+                          </div>
+                        ) : (
+                          <span className="text-[12.5px] text-ink-3">Not tried</span>
+                        )}
+                      </td>
+                    ))}
+                    <td className="hidden px-5 py-3 text-right text-ink-3 sm:table-cell">{when}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <figcaption className="border-t border-line px-5 py-3 text-[12px] text-ink-3">
+              Illustrative data. Open any trainee to see the breakdown of every attempt.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
       {/* Learning */}
       <section id="learning" className="scroll-mt-20 border-b border-line bg-panel/40">
         <div className="mx-auto w-full max-w-[1240px] px-4 py-20 sm:px-8">
           <div className="flex flex-wrap items-end justify-between gap-6">
             <SectionHead
               eyebrow="Learning Center"
-              title="A structured path from beginner to well-control ready"
-              body={`${TOTALS.courses} courses and ${TOTALS.lessons} lessons written for people starting out. Every lesson ends with a quiz, every course with an exam, and every path with a certificate.`}
+              title="A structured path from first principles to well control"
+              body={`${TOTALS.courses} courses and ${TOTALS.lessons} lessons, written in plain language with worked examples. Every lesson ends with a quiz, every course with an exam, every path with a certificate, and each course links to the simulator that lets you try it.`}
             />
             <ul className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13.5px] text-ink-2">
               {[
@@ -272,6 +459,11 @@ export default function Landing() {
               </Tilt>
             ))}
           </ol>
+          <p className="mt-6 flex items-start gap-2 text-[13px] leading-relaxed text-ink-3">
+            <BadgeCheck size={15} className="mt-0.5 shrink-0 text-accent" />
+            Built to prepare you for accredited well-control and drilling courses, and to keep the knowledge fresh
+            afterwards. It complements accredited certification; it does not replace it.
+          </p>
         </div>
       </section>
 
