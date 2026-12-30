@@ -4,6 +4,7 @@ import { getDb } from "@/lib/mongodb";
 import { cancelStripeSubscription, isStripeConfigured } from "@/lib/billing/stripe";
 import { disablePaystackSubscription, isPaystackConfigured } from "@/lib/billing/paystack";
 import { usersCollection, type UserDoc } from "./users";
+import { deleteCertificates, listCertificates } from "@/lib/learn/certificates";
 
 /*
  * Data export and account deletion: the user's rights to a copy of their data and to erasure.
@@ -32,12 +33,13 @@ async function cols() {
 /** Everything DrillSim holds about the user, as one JSON-ready object. */
 export async function exportAccount(user: UserDoc) {
   const c = await cols();
-  const [data, memberships, results, activity, wells] = await Promise.all([
+  const [data, memberships, results, activity, wells, certificates] = await Promise.all([
     c.userData.find({ userId: user._id }).toArray(),
     c.members.find({ userId: user._id }).toArray(),
     c.results.find({ userId: user._id }).sort({ at: 1 }).toArray(),
     c.activity.find({ userId: user._id }).sort({ at: 1 }).toArray(),
     c.wells.find({ createdBy: user._id }, { projection: { workspaceId: 1, name: 1, createdAt: 1 } }).toArray(),
+    listCertificates(user._id),
   ]);
   const wsIds = [...memberships, ...results, ...activity, ...wells].map((x) => x.workspaceId);
   const names = new Map((await c.ws.find({ _id: { $in: wsIds } }, { projection: { name: 1 } }).toArray()).map((w) => [w._id.toHexString(), w.name]));
@@ -57,6 +59,7 @@ export async function exportAccount(user: UserDoc) {
     subscription: sub
       ? { provider: sub.provider, status: sub.status, interval: sub.interval, currentPeriodEnd: sub.currentPeriodEnd?.toISOString() ?? null, cancelAtPeriodEnd: sub.cancelAtPeriodEnd }
       : null,
+    certificates,
     savedData: Object.fromEntries(data.map((d) => [d.key, { value: d.value, updatedAt: d.updatedAt.toISOString() }])),
     workspaces: memberships.map((m) => ({ workspace: wsName(m.workspaceId), role: m.role, joinedAt: m.joinedAt.toISOString() })),
     trainingResults: results.map((r) => {
@@ -118,6 +121,7 @@ export async function deleteAccount(user: UserDoc) {
     c.results.deleteMany({ userId: user._id }),
     c.invites.deleteMany({ createdBy: user._id }),
     c.tokens.deleteMany({ userId: user._id }),
+    deleteCertificates(user._id),
     c.attempts.deleteOne({ _id: user.email }),
     c.contact.deleteMany({ email: user.email }),
     c.activity.updateMany({ userId: user._id }, { $set: { userName: "Former member" } }),

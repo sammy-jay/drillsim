@@ -5,6 +5,7 @@ import { ContactForm } from "@/components/marketing/ContactForm";
 import { AuthFormSkeleton } from "@/components/account/AuthFormSkeleton";
 import { getCurrentUser } from "@/lib/auth/dal";
 import { COMPANY } from "@/lib/site/company";
+import { TEAM_BANDS, formatPrice } from "@/lib/billing/plans";
 
 export const metadata: Metadata = {
   title: "Contact us",
@@ -57,6 +58,19 @@ export default function ContactPage() {
               </li>
             ))}
           </ul>
+          <div className="mt-5 border-t border-line pt-4">
+            <div className="text-[12px] font-medium text-ink-3">List price per seat, per year</div>
+            <ul className="mt-2 space-y-1 text-[13px]">
+              {TEAM_BANDS.map((b) => (
+                <li key={b.from} className="flex justify-between">
+                  <span className="text-ink-2">{b.to ? `${b.from}–${b.to} seats` : `${b.from}+ seats`}</span>
+                  <span className="num font-semibold text-ink">
+                    {formatPrice(b.perSeat.USD, "USD")} · {formatPrice(b.perSeat.NGN, "NGN")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
         {COMPANY.email && (
           <div className="surface-3d rounded-2xl border border-line p-6">

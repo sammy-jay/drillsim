@@ -1,7 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import Script from "next/script";
 import { siteUrl } from "@/lib/site/url";
+import { ErrorReporter } from "@/components/monitoring/ErrorReporter";
+
+/** Privacy-friendly page analytics (no cookies), only when a Plausible site is configured. */
+const PLAUSIBLE = process.env.NEXT_PUBLIC_PLAUSIBLE_DOMAIN;
+const PLAUSIBLE_HOST = process.env.NEXT_PUBLIC_PLAUSIBLE_HOST || "https://plausible.io";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -46,7 +52,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body className="min-h-dvh">{children}</body>
+      <body className="min-h-dvh">
+        {children}
+        <ErrorReporter />
+        {PLAUSIBLE && <Script defer data-domain={PLAUSIBLE} src={`${PLAUSIBLE_HOST}/js/script.js`} strategy="afterInteractive" />}
+      </body>
     </html>
   );
 }

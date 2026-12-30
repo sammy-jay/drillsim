@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { GraduationCap } from "lucide-react";
+import { GraduationCap, FileDown } from "lucide-react";
 import { Panel, cn } from "@/components/ui/Panel";
 import { Badge } from "@/components/ui/Stat";
 import { SCENARIO_LABEL, traineeStats, type ResultView, type ScenarioStats } from "@/lib/training/results";
@@ -42,11 +42,13 @@ export function TrainingPanel({
   all,
   people,
   ago,
+  workspaceId,
 }: {
   results: ResultView[];
   all: boolean;
   people: { userId: string; name: string }[];
   ago: (iso: string) => string;
+  workspaceId: string;
 }) {
   const rows = traineeStats(results, all ? people : people.filter((p) => results.some((r) => r.userId === p.userId)));
   const active = rows.filter((r) => r.lastAt).length;
@@ -69,9 +71,20 @@ export function TrainingPanel({
           : "Your own results. You and the workspace admins can see them."
       }
       actions={
-        <Link href="/training" className="btn-glass inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium">
-          Open training
-        </Link>
+        <div className="flex flex-wrap gap-1.5">
+          {results.length > 0 && (
+            <Link
+              href={`/workspace/${workspaceId}/report`}
+              className="btn-glass inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium"
+              title="Printable record and CSV downloads for your training files"
+            >
+              <FileDown size={13} /> Export record
+            </Link>
+          )}
+          <Link href="/training" className="btn-glass inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium">
+            Open training
+          </Link>
+        </div>
       }
       bodyClassName="p-0"
     >

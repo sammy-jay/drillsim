@@ -113,7 +113,34 @@ export class Post {
       if (this.disposed) return;
       pending.push(compile(b));
     }
+    // The effect passes' own materials (blur, composite, occlusion, output) on stand-in quads,
+    // so the first frames don't wait on them. The occlusion pass also redraws every object with
+    // a normal material, plain and instanced.
+    const quad = new THREE.PlaneGeometry(2, 2);
+    const stand: THREE.Object3D[] = [];
+    const seenMat = new Set<THREE.Material>();
+    const take = (v: unknown): void => {
+      if (v instanceof THREE.Material) {
+        if (seenMat.has(v)) return;
+        seenMat.add(v);
+        const m = new THREE.Mesh(quad, v);
+        m.frustumCulled = false;
+        stand.push(m);
+        if (!(v instanceof THREE.ShaderMaterial)) {
+          const im = new THREE.InstancedMesh(quad, v, 1);
+          im.frustumCulled = false;
+          stand.push(im);
+        }
+      } else if (Array.isArray(v)) v.forEach(take);
+    };
+    for (const pass of [...this.composer.passes, this.composer.copyPass]) for (const v of Object.values(pass)) take(v);
+    for (const b of batches(stand)) {
+      await nextTask();
+      if (this.disposed) return;
+      pending.push(compile(b));
+    }
     await Promise.all(pending);
+    quad.dispose();
 
     this.warmRest = () => {
       void (async () => {

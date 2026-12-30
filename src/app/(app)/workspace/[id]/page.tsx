@@ -139,7 +139,7 @@ async function Workspace({ params }: { params: PageProps<"/workspace/[id]">["par
             )}
           </Panel>
 
-          <TrainingPanel results={training.results} all={training.all} people={members.map((m) => ({ userId: m.userId, name: m.name }))} ago={(iso) => ago(iso, now)} />
+          <TrainingPanel workspaceId={id} results={training.results} all={training.all} people={members.map((m) => ({ userId: m.userId, name: m.name }))} ago={(iso) => ago(iso, now)} />
 
           <Panel title="Activity" subtitle="Who did what, most recent first." icon={<ScrollText size={15} />}>
             {days.length ? (

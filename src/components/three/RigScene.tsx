@@ -7,6 +7,33 @@ import { cn } from "@/components/ui/Panel";
 export type Telemetry = { depth: number; rpm: number; wob: number; flow: number; mw: number };
 
 /**
+ * Devices that couldn't keep the scene moving are remembered for a month: building the scene
+ * freezes a slow machine for seconds, only to end on a still frame, so they get the poster.
+ */
+const SLOW_KEY = "drillsim.scene.slow";
+const SLOW_DAYS = 30;
+
+function skipLiveScene() {
+  const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+  if (nav.connection?.saveData) return true;
+  if ((nav.hardwareConcurrency || 8) <= 2 || (nav.deviceMemory ?? 8) <= 2) return true;
+  try {
+    const at = Number(localStorage.getItem(SLOW_KEY));
+    return Boolean(at) && Date.now() - at < SLOW_DAYS * 24 * 60 * 60 * 1000;
+  } catch {
+    return false;
+  }
+}
+
+function rememberSlow() {
+  try {
+    localStorage.setItem(SLOW_KEY, String(Date.now()));
+  } catch {
+    // Private mode or storage full: it will just be measured again next time.
+  }
+}
+
+/**
  * A live 3D rig drilling ahead, used as a backdrop on the landing, dashboard and sign-in pages.
  * three.js and the scene load after the page has painted, only while the view is near the
  * screen, and the loop pauses whenever it is off screen or the tab is hidden. Until the first
@@ -63,10 +90,13 @@ export function RigScene({
     };
     window.addEventListener("pointermove", onPointer, { passive: true });
 
-    // A machine that can't keep a looping scene moving gets a still frame instead, so the page
-    // around it stays smooth: after the scene is ready, ~4 s of frames are timed, and below
-    // 20 fps the loop stops drawing. Theme changes and resizes still redraw it.
+    // A machine that can't keep the scene moving gets a still frame instead, so the page around
+    // it stays smooth: after the scene is ready, ~4 s of frames are timed, and below 20 fps the
+    // loop stops drawing. Theme changes and resizes still redraw it, and a scroll-driven scene
+    // redraws once when the scrolling stops, at the matching shot.
     let still = false;
+    let shownPath = -1;
+    let settleAt = 0;
     let redrawOnce = false;
     let redrawUntil = 0;
     let probeT = 0;
@@ -94,13 +124,25 @@ export function RigScene({
       const dt = Math.max(0, (now - last) / 1000);
       last = now;
       if (!scene || !near || document.hidden) return;
-      if (still) {
+      // Until the first frames are up the scene keeps updating, even on a machine already known to be slow.
+      if (still && frames > 3) {
+        const p = path ? path.current : null;
+        if (p !== null && Math.abs(p - shownPath) > 0.003) {
+          shownPath = p;
+          settleAt = now + 160;
+        }
+        if (settleAt && now >= settleAt) {
+          // A few frames, so the cutaway can fade in or out at the new shot.
+          settleAt = 0;
+          redrawUntil = now + 700;
+        }
         if (!redrawOnce && now > redrawUntil) return;
         redrawOnce = false;
       }
-      scene.update(dt, { path: path ? path.current : null, px: pointer.x, py: pointer.y, still: reduced || still });
+      scene.update(dt, { path: path ? path.current : null, px: pointer.x, py: pointer.y, still: reduced || still, snap: still });
       if (scene.ready && ++frames === 3) setReady(true);
-      if (!path && frames > 3 && !still && dt < 0.5 && probeT < 4) {
+      // Slow frames count too (a machine at 1 fps must trip this); only gaps like a hidden tab are skipped.
+      if (frames > 3 && !still && dt < 3 && probeT < 4) {
         probeT += dt;
         probeN++;
         if (probeT >= 4 && probeN / probeT < 20) {
@@ -108,6 +150,7 @@ export function RigScene({
           still = true;
           scene.hold();
           redrawUntil = now + 1500;
+          rememberSlow();
         }
       }
       sinceTel += dt;
@@ -121,13 +164,21 @@ export function RigScene({
     const start = async () => {
       if (started) return;
       started = true;
+      // Low-end or data-saving devices, and ones that were too slow before, keep the poster.
+      if (skipLiveScene()) return;
       try {
         const { Showcase } = await import("./showcase");
         // Building the scene is heavy: let the page finish hydrating and answer input first.
         await new Promise<void>((r) => (window.requestIdleCallback ? window.requestIdleCallback(() => r(), { timeout: 1500 }) : setTimeout(r, 200)));
         if (disposed) return;
+        const t0 = performance.now();
         scene = new Showcase(el, { env, night: themeNight(), quality: small ? "low" : quality });
         last = performance.now();
+        // Building the scene froze the page for a while: this machine gets one frame, not a loop.
+        if (last - t0 > 1500) {
+          still = true;
+          rememberSlow();
+        }
         raf = requestAnimationFrame(loop);
       } catch {
         // No WebGL (or it failed to start): keep the poster.

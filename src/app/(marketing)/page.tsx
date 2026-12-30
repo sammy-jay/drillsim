@@ -8,6 +8,7 @@ import {
   Briefcase,
   Building2,
   CloudUpload,
+  FileDown,
   FolderOpen,
   Footprints,
   GraduationCap,
@@ -28,8 +29,10 @@ import { Tilt } from "@/components/ui/Tilt";
 import { NavIcon } from "@/components/shell/NavIcon";
 import { Badge } from "@/components/ui/Stat";
 import { RegionalPricing, RegionalPricingFallback } from "@/components/marketing/RegionalPricing";
+import { Testimonials } from "@/components/marketing/Testimonials";
 import { NAV, type NavItem } from "@/lib/nav";
 import { PATHS, TOTALS } from "@/lib/learn/catalog";
+import { REVIEWERS } from "@/lib/learn/review";
 
 export const metadata: Metadata = {
   title: { absolute: "DrillSim · Learn drilling engineering by doing it" },
@@ -129,6 +132,16 @@ const TEAM_FEATURES = [
     title: "Activity log and time travel",
     body: "Every change to a shared field project is logged. Step back to any point to review a decision or restart from it.",
   },
+  {
+    icon: FileDown,
+    title: "Training records",
+    body: "Export every trainee's attempts and best scores for a date range, as a printable PDF record or a CSV for your HR system.",
+  },
+  {
+    icon: BadgeCheck,
+    title: "Certificates anyone can check",
+    body: "Each path certificate carries an ID. Employers and auditors confirm it on our check page in seconds.",
+  },
 ];
 
 /** Illustrative rows for the instructor-view preview. Not real users. */
@@ -150,11 +163,15 @@ const FAQ = [
   },
   {
     q: "Does DrillSim replace IWCF or IADC well-control certification?",
-    a: "No. DrillSim is preparation and refresher practice. It helps you understand the theory, drill the shut-in sequence and work kill sheets before and after an accredited course, but it does not issue an accredited certificate. Our path certificates show which DrillSim courses you have completed.",
+    a: "No. DrillSim is preparation and refresher practice. It helps you understand the theory, drill the shut-in sequence and work kill sheets before and after an accredited course, but it does not issue an accredited certificate. Our path certificates show which DrillSim courses you have completed, and anyone can confirm one with its ID on our check page.",
   },
   {
     q: "Can I use DrillSim with my team or class?",
-    a: "Yes. Create a company workspace and invite people with a link. Members share a library of wells and field projects, and owners and admins see every trainee's kick-drill and hazard-hunt scores in the instructor view. For Pro on every seat, ask us for a team licence: one invoice, paid by bank transfer or purchase order.",
+    a: "Yes. Create a company workspace and invite people with a link. Members share a library of wells and field projects, and owners and admins see every trainee's kick-drill and hazard-hunt scores in the instructor view and can export them as a PDF or CSV training record. For Pro on every seat, ask us for a team licence: one invoice, paid by bank transfer or purchase order.",
+  },
+  {
+    q: "How can an employer check a DrillSim certificate?",
+    a: "Every certificate has an ID such as DS-7K2M-9PQ4-XZ0W. Enter it at the Check a certificate page (linked at the bottom of every page) to see who it was issued to, for which path and when. Certificates are issued from the exam results saved to the account, under the account holder's name.",
   },
   {
     q: "How are payments handled?",
@@ -374,8 +391,8 @@ export default function Landing() {
               <Link href="/register" className={primary}>
                 Set up a workspace <ArrowRight size={16} />
               </Link>
-              <Link href="/contact?topic=team" className={secondary}>
-                Get a team quote
+              <Link href="/pricing#team-licence" className={secondary}>
+                Team prices
               </Link>
             </div>
             <p className="mt-3 text-[12.5px] text-ink-3">
@@ -428,6 +445,8 @@ export default function Landing() {
         </div>
       </section>
 
+      <Testimonials />
+
       {/* Learning */}
       <section id="learning" className="scroll-mt-20 border-b border-line bg-panel/40">
         <div className="mx-auto w-full max-w-[1240px] px-4 py-20 sm:px-8">
@@ -469,6 +488,12 @@ export default function Landing() {
             Built to prepare you for accredited well-control and drilling courses, and to keep the knowledge fresh
             afterwards. It complements accredited certification; it does not replace it.
           </p>
+          {REVIEWERS.length > 0 && (
+            <p className="mt-2 flex items-start gap-2 text-[13px] leading-relaxed text-ink-3">
+              <BadgeCheck size={15} className="mt-0.5 shrink-0 text-accent" />
+              Technically reviewed by {REVIEWERS.map((r) => `${r.name} (${r.role})`).join(" and ")}.
+            </p>
+          )}
         </div>
       </section>
 

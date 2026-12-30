@@ -8,7 +8,10 @@ import { TOPICS, isTopic } from "@/lib/site/contact";
 
 export function ContactForm({ name, email }: { name?: string; email?: string }) {
   const [state, action, pending] = useActionState(sendContact, undefined);
-  const asked = useSearchParams().get("topic");
+  const sp = useSearchParams();
+  const asked = sp.get("topic");
+  const seats = Number(sp.get("seats"));
+  const seatHint = Number.isInteger(seats) && seats > 0 && seats <= 5000 ? `${seats} people` : undefined;
   const topicId = useId();
   const msgId = useId();
   const v = state?.values;
@@ -48,7 +51,7 @@ export function ContactForm({ name, email }: { name?: string; email?: string }) 
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Input label="Company or institution" name="organisation" autoComplete="organization" required={false} defaultValue={v?.organisation} errors={state?.errors?.organisation} />
-        <Input label="Team size" name="teamSize" required={false} placeholder="e.g. 25 trainees" defaultValue={v?.teamSize} errors={state?.errors?.teamSize} />
+        <Input label="Team size" name="teamSize" required={false} placeholder="e.g. 25 trainees" defaultValue={v?.teamSize ?? seatHint} errors={state?.errors?.teamSize} />
       </div>
       <div>
         <label htmlFor={msgId} className="mb-1.5 block text-[12.5px] font-medium text-ink-2">

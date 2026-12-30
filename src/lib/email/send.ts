@@ -1,4 +1,5 @@
 import "server-only";
+import { appendFile } from "fs/promises";
 
 /*
  * Outgoing email through Resend's HTTP API (https://resend.com/docs/api-reference/emails/send-email).
@@ -22,6 +23,12 @@ export function isEmailConfigured() {
 
 /** Sends one email. Never throws: returns false when it could not be sent. */
 export async function sendEmail(mail: Email): Promise<boolean> {
+  // End-to-end tests read the links from a file instead of an inbox. Never in production.
+  const outbox = process.env.EMAIL_OUTBOX_FILE;
+  if (outbox && process.env.NODE_ENV !== "production") {
+    await appendFile(outbox, JSON.stringify({ to: mail.to, subject: mail.subject, text: mail.text, at: new Date().toISOString() }) + "\n").catch(() => {});
+    return true;
+  }
   if (!isEmailConfigured()) {
     if (process.env.NODE_ENV !== "production") {
       console.info(`\n[email:dev] Email is not configured, so this was not sent.\nTo: ${mail.to}\nSubject: ${mail.subject}\n\n${mail.text}\n`);

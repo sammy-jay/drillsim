@@ -34,6 +34,8 @@ export type ShowcaseInput = {
   py: number;
   /** Freeze idle camera motion (reduced motion). */
   still: boolean;
+  /** Jump straight to the path position instead of gliding (for single redrawn frames). */
+  snap?: boolean;
 };
 
 const STAGES_BEFORE_DRILL = ["survey", "plan", "rigup"] as const;
@@ -168,7 +170,7 @@ export class Showcase {
       this.loopT += input.still ? 0 : step;
       want = loopPath(this.loopT);
     }
-    this.path += (want - this.path) * Math.min(1, step * 3.2);
+    this.path = input.snap ? want : this.path + (want - this.path) * Math.min(1, step * 3.2);
     this.px += (input.px - this.px) * Math.min(1, step * 2.5);
     this.py += (input.py - this.py) * Math.min(1, step * 2.5);
 

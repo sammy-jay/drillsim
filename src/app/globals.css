@@ -506,6 +506,9 @@ input[type="range"].slider:focus-visible::-webkit-slider-thumb {
     --series-1: #2a78d6;
     --series-3: #1baf7a;
     --series-7: #6250d6;
+    --surface-top: #ffffff;
+    --surface-bot: #ffffff;
+    --shadow-3d: none;
   }
   html,
   body {

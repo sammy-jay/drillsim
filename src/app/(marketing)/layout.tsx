@@ -24,6 +24,7 @@ const FOOTER: { title: string; links: [string, string][] }[] = [
       ["/#training", "Rig training"],
       ["/#learning", "Learning Center"],
       ["/demo", "Field Life demo"],
+      ["/verify", "Check a certificate"],
     ],
   },
   {
@@ -31,6 +32,7 @@ const FOOTER: { title: string; links: [string, string][] }[] = [
     links: [
       ["/#teams", "Company workspaces"],
       ["/contact?topic=team", "Get a team quote"],
+      ["/for-training-managers", "For training managers"],
       ["/pricing", "Pricing"],
       ["/#faq", "FAQ"],
     ],
@@ -58,7 +60,7 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <Backdrop />
-      <header className="sticky top-0 z-40 border-b border-line/60 bg-canvas/55 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-line/60 bg-canvas/55 backdrop-blur-xl print:hidden">
         <div className="mx-auto flex h-16 w-full max-w-[1240px] items-center gap-6 px-4 sm:px-8">
           <Link href="/" aria-label="DrillSim home" className="shrink-0">
             <Logo />

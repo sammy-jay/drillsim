@@ -22,6 +22,10 @@ async function ensureIndexes(db: Db) {
     db.collection("rateLimits").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection("emailTokens").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection("emailTokens").createIndex({ userId: 1, kind: 1 }),
+    // Error log: repeats share an entry, which goes after 30 quiet days.
+    db.collection("errorLog").createIndex({ lastAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 30 }),
+    // Verifiable certificates: one per user and learning path.
+    db.collection("certificates").createIndex({ userId: 1, pathId: 1 }, { unique: true }),
     // Contact-form messages, newest first; kept for two years.
     db.collection("contactRequests").createIndex({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 730 }),
     // Processed webhook event ids, kept for 30 days to make webhooks idempotent.

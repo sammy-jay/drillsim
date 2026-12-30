@@ -248,6 +248,10 @@ export class World {
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+    // Checking each shader for errors asks the driver for its log, which waits for the compile to
+    // finish and undoes background compiling: seconds of frozen page on integrated graphics.
+    // Development keeps the check so shader mistakes still show.
+    this.renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.62;

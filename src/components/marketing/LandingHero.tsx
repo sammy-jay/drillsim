@@ -103,7 +103,7 @@ export function LandingHero() {
                 <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
                 <span className="relative inline-flex size-2 rounded-full bg-accent" />
               </span>
-              Live 3D · drilling ahead now
+              3D rig simulator · free demo
             </div>
             <h1 className="text-[42px] font-semibold leading-[1.02] tracking-tight text-ink [text-shadow:0_2px_30px_var(--canvas)] sm:text-[64px]">
               Learn to drill a well <span className="text-accent">by drilling one.</span>

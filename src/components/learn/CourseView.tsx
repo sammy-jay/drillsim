@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Check, ChevronRight, CircleDashed, ClipboardCheck, Clock, ExternalLink, Play, Target, Trophy } from "lucide-react";
+import { ArrowRight, BadgeCheck, Check, ChevronRight, CircleDashed, ClipboardCheck, Clock, ExternalLink, Play, Target, Trophy } from "lucide-react";
 import { cn } from "@/components/ui/Panel";
 import { courseMinutes, EXAM_PASS, examBank, getCourse, lessonHref, QUIZ_PASS } from "@/lib/learn/catalog";
 import { courseProgress, examPassed, useLearn } from "@/lib/learn/progress";
+import { reviewersFor } from "@/lib/learn/review";
 import { LevelChip, ProgressRing } from "./ui";
 
 export function Crumbs({ items }: { items: { href?: string; label: string }[] }) {
@@ -54,6 +55,12 @@ export function CourseView({ courseId }: { courseId: string }) {
               <span>{courseMinutes(course)} min</span>
               <span>{bank.length}-question exam</span>
             </div>
+            {reviewersFor(course.id).map((r) => (
+              <p key={r.name} className="mt-3 flex items-center gap-1.5 text-[12.5px] text-ink-2">
+                <BadgeCheck size={14} className="shrink-0 text-accent" />
+                Technically reviewed by <span className="font-medium text-ink">{r.name}</span>, {r.role}
+              </p>
+            ))}
             <div className="mt-6 flex flex-wrap gap-2.5">
               <Link href={lessonHref(course.id, firstOpen.slug)} className="inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-5 text-[14px] font-semibold text-accent-ink hover:brightness-110">
                 <Play size={15} fill="currentColor" /> {cp.done === 0 ? "Start course" : cp.done === cp.total ? "Review course" : "Continue"}

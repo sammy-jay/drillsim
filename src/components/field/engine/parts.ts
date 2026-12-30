@@ -356,12 +356,10 @@ export function signMat(lines: string[], bg: string, fg = "#ffffff", w = 512, h 
       const n = lines.length;
       const size0 = (h * 0.6) / n;
       lines.forEach((t, i) => {
-        let size = size0;
-        c.font = `700 ${size}px Arial, Helvetica, sans-serif`;
-        while (c.measureText(t).width > w * 0.84 && size > 10) {
-          size -= 2;
-          c.font = `700 ${size}px Arial, Helvetica, sans-serif`;
-        }
+        // Text width scales with the font size: measure once and shrink to fit.
+        c.font = `700 ${size0}px Arial, Helvetica, sans-serif`;
+        const fit = (w * 0.84) / Math.max(1, c.measureText(t).width);
+        if (fit < 1) c.font = `700 ${Math.max(10, Math.floor(size0 * fit))}px Arial, Helvetica, sans-serif`;
         c.fillText(t, w / 2, h / 2 + (i - (n - 1) / 2) * size0 * 1.18);
       });
     });

@@ -17,6 +17,7 @@ const PUBLIC_PATHS = new Set([
   "/terms",
   "/privacy",
   "/refunds",
+  "/for-training-managers",
   "/forgot-password",
   "/reset-password",
   "/verify-email",
@@ -37,7 +38,9 @@ export async function proxy(request: NextRequest) {
   // Signed-in players get the full game, saved to their account.
   if (pathname === "/demo" && signedIn) return NextResponse.redirect(new URL("/field", request.url));
 
-  if (PUBLIC_PATHS.has(pathname) || signedIn) return NextResponse.next();
+  // Anyone can check a certificate.
+  const isVerify = pathname === "/verify" || pathname.startsWith("/verify/");
+  if (PUBLIC_PATHS.has(pathname) || isVerify || signedIn) return NextResponse.next();
 
   const login = new URL("/login", request.url);
   login.searchParams.set("next", pathname + search);

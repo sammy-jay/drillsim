@@ -1,30 +1,57 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { Award, Check, Lock, Pencil, Printer } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Award, BadgeCheck, Check, Lock, Printer, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/fields";
 import { cn } from "@/components/ui/Panel";
 import { LogoMark } from "@/components/shell/Logo";
 import { PATHS } from "@/lib/learn/catalog";
 import { examPassed, pathProgress, useLearn } from "@/lib/learn/progress";
+import { LEARN_KEY } from "@/lib/learn/state";
 import { Crumbs } from "./CourseView";
 import { Bar, PathIcon } from "./ui";
 
-function credential(name: string, path: string, date: string) {
-  let h = 2166136261;
-  for (const ch of `${name}|${path}|${date}`) {
-    h ^= ch.charCodeAt(0);
-    h = Math.imul(h, 16777619);
-  }
-  const s = (h >>> 0).toString(36).toUpperCase().padStart(7, "0");
-  return `DS-${s.slice(0, 4)}-${s.slice(4)}`;
+type Issued = { code: string; name: string; pathId: string; completedAt: string };
+type Server = { status: "loading" } | { status: "error"; message: string } | { status: "ok"; name: string; verifyBase: string; certs: Issued[] };
+
+/**
+ * Saves the exam results to the account, then asks the server to issue a certificate for every
+ * completed path. The server checks the saved results and uses the account name, so anyone can
+ * verify the certificate's ID.
+ */
+function useIssued(complete: string) {
+  const { state } = useLearn();
+  const [server, setServer] = useState<Server>({ status: "loading" });
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        await fetch("/api/user-data", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: { [LEARN_KEY]: state } }) });
+        const res = await fetch("/api/certificates", { method: "POST" });
+        const json = (await res.json()) as { name?: string; verifyBase?: string; certificates?: Issued[]; error?: string };
+        if (!live) return;
+        if (!res.ok || !json.certificates) setServer({ status: "error", message: json.error ?? "Certificates couldn't be loaded. Check your connection and refresh." });
+        else setServer({ status: "ok", name: json.name ?? "", verifyBase: json.verifyBase ?? "", certs: json.certificates });
+      } catch {
+        if (live) setServer({ status: "error", message: "Certificates couldn't be loaded. Check your connection and refresh." });
+      }
+    })();
+    return () => {
+      live = false;
+    };
+    // Re-issue only when the set of completed paths changes, not on every progress tick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [complete]);
+  return server;
 }
 
 export function Certificates() {
-  const { state, setName } = useLearn();
+  const { state } = useLearn();
   const [printing, setPrinting] = useState<string | null>(null);
-  const name = state.name.trim();
+  const complete = PATHS.filter((p) => pathProgress(state, p.id).complete).map((p) => p.id).join(",");
+  const server = useIssued(complete);
+  const name = server.status === "ok" ? server.name : "";
 
   return (
     <div>
@@ -32,18 +59,19 @@ export function Certificates() {
         <Crumbs items={[{ href: "/learn", label: "Learning Center" }, { label: "Certificates" }]} />
         <h1 className="text-[30px] font-semibold tracking-tight text-ink">Certificates</h1>
         <p className="mt-1 max-w-2xl text-[14.5px] text-ink-2">
-          Pass every course exam in a learning path (80 % or higher) to earn its certificate of completion. Certificates use the name below.
+          Pass every course exam in a learning path (80 % or higher) to earn its certificate of completion. Each certificate has an
+          ID that employers can check on the DrillSim website.
         </p>
-        <label className="mt-4 flex max-w-sm items-center gap-2 rounded-lg border border-line bg-panel px-3">
-          <Pencil size={14} className="text-ink-3" />
-          <input
-            value={state.name}
-            onChange={(e) => setName(e.target.value.slice(0, 60))}
-            placeholder="Name to print on certificates"
-            aria-label="Name for certificates"
-            className="h-10 w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3"
-          />
-        </label>
+        <p className="mt-3 flex items-center gap-2 text-[13px] text-ink-2">
+          <UserRound size={14} className="text-ink-3" />
+          Issued to the name on your account{name ? <>: <span className="font-medium text-ink">{name}</span></> : ""}.
+          <Link href="/account" className="text-accent hover:underline">
+            Change it
+          </Link>
+        </p>
+        {server.status === "error" && (
+          <p className="mt-3 rounded-lg bg-warning/10 px-3 py-2 text-[13px] text-ink ring-1 ring-inset ring-warning/30">{server.message}</p>
+        )}
       </div>
 
       <div className="mt-6 grid items-start gap-4 lg:grid-cols-2 print:block">
@@ -51,6 +79,7 @@ export function Certificates() {
           const pp = pathProgress(state, p.id);
           const dates = p.courses.map((c) => state.exams[c.id]?.at ?? "").filter(Boolean).sort();
           const date = dates[dates.length - 1] ?? "";
+          const cert = server.status === "ok" ? server.certs.find((c) => c.pathId === p.id) : undefined;
           if (!pp.complete) {
             return (
               <div key={p.id} className="rounded-2xl border border-dashed border-line-strong bg-panel p-5 print:hidden">
@@ -93,7 +122,7 @@ export function Certificates() {
                   </div>
                   <div className="mt-4 text-[13px] text-ink-3">This certifies that</div>
                   <div className="mt-1 text-[28px] font-semibold text-accent" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>
-                    {name || "Your Name"}
+                    {cert?.name || name || "…"}
                   </div>
                   <div className="mt-2 text-[13px] text-ink-3">has completed the learning path</div>
                   <div className="mt-1 flex items-center justify-center gap-2 text-[19px] font-semibold text-ink">
@@ -104,20 +133,32 @@ export function Certificates() {
                   </div>
                   <div className="num mt-6 flex justify-center gap-10 text-[11.5px] text-ink-3">
                     <div>
-                      <div className="text-[13px] font-semibold text-ink">{date || "—"}</div>
+                      <div className="text-[13px] font-semibold text-ink">{cert?.completedAt || date || "—"}</div>
                       Date
                     </div>
                     <div>
-                      <div className="text-[13px] font-semibold text-ink">{credential(name, p.id, date)}</div>
-                      Credential ID
+                      <div className="text-[13px] font-semibold text-ink">{cert?.code ?? (server.status === "loading" ? "Issuing…" : "—")}</div>
+                      Certificate ID
                     </div>
                   </div>
+                  {cert && server.status === "ok" && (
+                    <div className="mt-4 flex items-center justify-center gap-1.5 text-[11.5px] text-ink-3">
+                      <BadgeCheck size={13} className="text-accent" />
+                      Check this certificate at {server.verifyBase.replace(/^https?:\/\//, "")}/{cert.code}
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="mt-2 flex justify-end print:hidden">
+                {cert && (
+                  <Link href={`/verify/${cert.code}`} target="_blank" className="mr-auto inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline">
+                    <BadgeCheck size={13} /> Open the check page
+                  </Link>
+                )}
                 <Button
                   size="sm"
                   variant="secondary"
+                  disabled={!cert}
                   onClick={() => {
                     setPrinting(p.id);
                     setTimeout(() => window.print(), 60);

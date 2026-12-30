@@ -50,7 +50,8 @@ export default function PrivacyPage() {
             "our hosting provider and database host, which store and serve the app and your data;",
             "Resend, which delivers our emails;",
             "Stripe and Paystack, which take payments;",
-            "the owners and admins of a workspace you join, who see your name, email address and training results.",
+            "the owners and admins of a workspace you join, who see your name, email address and training results;",
+            "anyone you give a certificate ID to: the public check page shows the name, learning path and completion date for that ID.",
           ]}
         />
         <p>We may also disclose data where the law requires it.</p>

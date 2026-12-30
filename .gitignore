@@ -40,3 +40,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# content review exports (npm run content:review)
+/content-review/
+
+# Test output
+/test-results/
+/playwright-report/

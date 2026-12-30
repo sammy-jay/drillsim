@@ -2,10 +2,12 @@
 
 import { useEffect } from "react";
 import { RotateCcw } from "lucide-react";
+import { reportError } from "@/components/monitoring/report";
 
 export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     console.error(error);
+    reportError(error, "boundary");
   }, [error]);
 
   return (

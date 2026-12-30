@@ -445,3 +445,38 @@ export async function listResults(user: UserDoc, workspaceId: string): Promise<{
     })),
   };
 }
+
+/**
+ * Everything for a training record: results in a date range (all of them, not just the latest
+ * 400) and the people, with email addresses for owners and admins. Members get their own only.
+ */
+export async function exportResults(user: UserDoc, workspaceId: string, range: { from: Date | null; to: Date | null }) {
+  const r = await need(user, workspaceId);
+  const all = canManage(r.role);
+  const c = await cols();
+  const at: Record<string, Date> = {};
+  if (range.from) at.$gte = range.from;
+  if (range.to) at.$lte = range.to;
+  const filter = { workspaceId: r.id, ...(all ? {} : { userId: user._id }), ...(range.from || range.to ? { at } : {}) };
+  const [ws, list, members] = await Promise.all([
+    c.ws.findOne({ _id: r.id }, { projection: { name: 1 } }),
+    c.results.find(filter).sort({ at: -1 }).limit(20_000).toArray(),
+    listMembers(user, workspaceId),
+  ]);
+  const people = (all ? members : members.filter((m) => m.you)).map((m) => ({ userId: m.userId, name: m.name, email: m.email }));
+  const results: ResultView[] = list.map((d) => ({
+    id: d._id.toHexString(),
+    at: d.at.toISOString(),
+    userId: d.userId.toHexString(),
+    userName: d.userName,
+    you: d.userId.equals(user._id),
+    scenario: d.scenario,
+    score: d.score,
+    passed: d.passed,
+    seconds: d.seconds,
+    summary: d.summary,
+    parts: d.parts ?? [],
+    faults: d.faults ?? [],
+  }));
+  return { all, name: ws?.name ?? "Workspace", results, people };
+}
