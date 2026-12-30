@@ -5,7 +5,7 @@ vi.mock("next/navigation", () => ({ notFound: vi.fn(), redirect: vi.fn() }));
 vi.mock("@/lib/auth/dal", () => ({ getCurrentUserDoc: vi.fn() }));
 
 import { adminEmails, isAdmin, isAdminEmail } from "@/lib/admin/auth";
-import { hasProGrant, isSuspended, toSessionUser, type UserDoc } from "@/lib/auth/users";
+import { emailVerificationRequired, hasConfirmedEmail, hasProGrant, isSuspended, isVerified, toSessionUser, type UserDoc } from "@/lib/auth/users";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 30);
@@ -68,5 +68,29 @@ describe("complimentary Pro and suspension", () => {
     expect(isSuspended(user({ suspendedAt: new Date(NOW) }))).toBe(true);
     expect(isSuspended(user({ suspendedAt: null }))).toBe(false);
     expect(isSuspended(user())).toBe(false);
+  });
+});
+
+describe("EMAIL_VERIFICATION=off", () => {
+  it("is on unless set to off", () => {
+    vi.stubEnv("EMAIL_VERIFICATION", "");
+    expect(emailVerificationRequired()).toBe(true);
+    expect(isVerified(user({ emailVerifiedAt: null }))).toBe(false);
+    vi.stubEnv("EMAIL_VERIFICATION", "on");
+    expect(emailVerificationRequired()).toBe(true);
+  });
+
+  it("treats unconfirmed accounts as confirmed, but keeps the real state", () => {
+    vi.stubEnv("EMAIL_VERIFICATION", " OFF ");
+    const u = user({ emailVerifiedAt: null });
+    expect(isVerified(u)).toBe(true);
+    expect(toSessionUser(u).emailVerified).toBe(true);
+    expect(hasConfirmedEmail(u)).toBe(false);
+  });
+
+  it("lets a listed admin in without a confirmed address", () => {
+    vi.stubEnv("ADMIN_EMAILS", "boss@example.com");
+    vi.stubEnv("EMAIL_VERIFICATION", "off");
+    expect(isAdmin(user({ email: "boss@example.com", emailVerifiedAt: null }))).toBe(true);
   });
 });

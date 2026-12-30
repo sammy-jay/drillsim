@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Panel } from "@/components/ui/Panel";
-import { Badge, Stat, StatGrid } from "@/components/ui/Stat";
+import { Badge, Callout, Stat, StatGrid } from "@/components/ui/Stat";
 import { AdminLoading } from "@/components/admin/Loading";
 import { DailyBars } from "@/components/admin/DailyBars";
 import { AdminTitle, Empty, ago, cellLink, num, pct, requestTime } from "@/components/admin/ui";
 import { requireAdmin, adminEmails } from "@/lib/admin/auth";
 import { overview } from "@/lib/admin/data";
 import { formatPrice } from "@/lib/billing/plans";
+import { emailVerificationRequired } from "@/lib/auth/users";
 
 export const instant = false;
 
@@ -25,6 +26,11 @@ async function Overview() {
       <AdminTitle title="Overview" description={`Signed in as ${admin.email}. ${adminEmails().size} admin address${adminEmails().size === 1 ? "" : "es"} configured.`} />
 
       <div className="space-y-5">
+        {!emailVerificationRequired() && (
+          <Callout status="serious" title="Email verification is off">
+            EMAIL_VERIFICATION=off treats every account as confirmed, so anyone can register an address they don&rsquo;t own. Remove the setting and restart once email delivery works.
+          </Callout>
+        )}
         <StatGrid className="xl:grid-cols-6">
           <Stat label="Accounts" value={num(o.users)} sub={`${num(o.verified)} confirmed email`} emphasis />
           <Stat label="New this week" value={num(o.new7)} sub={`${num(o.new30)} in 30 days`} />

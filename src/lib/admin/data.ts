@@ -1,7 +1,7 @@
 import "server-only";
 import { ObjectId, type Filter } from "mongodb";
 import { getDb } from "@/lib/mongodb";
-import { hasProGrant, isSuspended, isVerified, planOf, toObjectId, type UserDoc } from "@/lib/auth/users";
+import { hasConfirmedEmail, hasProGrant, isSuspended, planOf, toObjectId, type UserDoc } from "@/lib/auth/users";
 import { PRO_PRICES, type BillingInterval, type Currency } from "@/lib/billing/plans";
 import { COURSES, EXAM_PASS, PATHS, TOTALS, lessonId } from "@/lib/learn/catalog";
 import { LEARN_KEY, sanitizeLearn, type LearnState } from "@/lib/learn/state";
@@ -177,7 +177,7 @@ export async function overview(now: Date) {
     errors24,
     signups: fillDays(signupDays, 30, now),
     attempts: fillDays(attemptDays, 30, now),
-    recentUsers: recentUsers.map((u) => ({ id: u._id.toHexString(), name: u.name, email: u.email, country: u.country, createdAt: u.createdAt.toISOString(), verified: isVerified(u) })),
+    recentUsers: recentUsers.map((u) => ({ id: u._id.toHexString(), name: u.name, email: u.email, country: u.country, createdAt: u.createdAt.toISOString(), verified: hasConfirmedEmail(u) })),
     recentMessages: recentMessages.map((m) => ({ id: m._id.toHexString(), name: m.name, email: m.email, topic: m.topic, createdAt: m.createdAt.toISOString() })),
   };
 }
@@ -300,7 +300,7 @@ export async function listUsers(opts: { q: string; filter: UserFilter; page: num
       country: u.country,
       createdAt: u.createdAt.toISOString(),
       lastSeenAt: iso(u.lastSeenAt),
-      verified: isVerified(u),
+      verified: hasConfirmedEmail(u),
       suspended: isSuspended(u),
       plan: planLabel(u, now.getTime()),
       admin: isAdminEmail(u.email),
@@ -371,7 +371,7 @@ export async function getUserDetail(id: string, now: Date) {
     createdAt: u.createdAt.toISOString(),
     updatedAt: u.updatedAt.toISOString(),
     lastSeenAt: iso(u.lastSeenAt),
-    verified: isVerified(u),
+    verified: hasConfirmedEmail(u),
     verifiedAt: iso(u.emailVerifiedAt),
     suspendedAt: iso(u.suspendedAt),
     suspendReason: u.suspendReason ?? null,

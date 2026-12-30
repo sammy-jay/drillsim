@@ -8,7 +8,7 @@ import { ForgotSchema, LoginSchema, ResetSchema, SignupSchema, safeNext, type Fo
 import { getDummyHash, hashPassword, verifyPassword } from "@/lib/auth/password";
 import { createSession, deleteSession } from "@/lib/auth/session";
 import { isSessionConfigured } from "@/lib/auth/token";
-import { SUSPENDED, findUserByEmail, isSuspended, isVerified, normalizeEmail, usersCollection } from "@/lib/auth/users";
+import { SUSPENDED, emailVerificationRequired, findUserByEmail, hasConfirmedEmail, isSuspended, isVerified, normalizeEmail, usersCollection } from "@/lib/auth/users";
 import { consumeEmailToken, createEmailToken, deleteEmailTokens } from "@/lib/auth/emailTokens";
 import { sendVerification } from "@/lib/auth/verify";
 import { requireUserDoc } from "@/lib/auth/dal";
@@ -63,8 +63,8 @@ export async function signup(_state: FormState, formData: FormData): Promise<For
       subscription: null,
     });
     userId = result.insertedId.toHexString();
-    // The account works straight away; the confirmation email follows.
-    await sendVerification({ _id: result.insertedId, email: normalizeEmail(email), name }).catch((e) => console.error("[auth] verification email failed", e));
+    // The account works straight away; the confirmation email follows (unless verification is off).
+    if (emailVerificationRequired()) await sendVerification({ _id: result.insertedId, email: normalizeEmail(email), name }).catch((e) => console.error("[auth] verification email failed", e));
   } catch (error) {
     if (error instanceof MongoServerError && error.code === 11000) {
       return { errors: { email: ["An account with this email already exists. Try logging in."] }, values };
@@ -183,7 +183,7 @@ export async function resetPassword(_state: FormState, formData: FormData): Prom
     );
     if (!user) return { message: "This reset link has expired or has already been used. Ask for a new one." };
     // Opening the emailed link proves the address too.
-    if (!isVerified(user)) await users.updateOne({ _id: user._id }, { $set: { emailVerifiedAt: new Date() } });
+    if (!hasConfirmedEmail(user)) await users.updateOne({ _id: user._id }, { $set: { emailVerifiedAt: new Date() } });
     await deleteEmailTokens(user._id, "reset");
     await (await getDb()).collection<{ _id: string }>("loginAttempts").deleteOne({ _id: user.email });
     await sendEmail(passwordChangedEmail(user.email, user.name, `${await getBaseUrl()}/contact`));

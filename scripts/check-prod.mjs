@@ -44,6 +44,7 @@ check("warn", set("NEXT_PUBLIC_PLAUSIBLE_DOMAIN"), "Analytics is configured (NEX
 const admins = (env.ADMIN_EMAILS ?? "").split(/[,\s]+/).filter(Boolean);
 check("warn", admins.length > 0, "ADMIN_EMAILS lists at least one admin (for the /admin dashboard)");
 check("fail", admins.every((a) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a)), "ADMIN_EMAILS holds only email addresses");
+check("fail", (env.EMAIL_VERIFICATION ?? "").trim().toLowerCase() !== "off", "EMAIL_VERIFICATION is not off (accounts must confirm their email)");
 check("fail", !set("DEV_COUNTRY"), "DEV_COUNTRY is not set (it overrides the billing country)");
 
 const icon = { ok: "  ok  ", warn: " warn ", fail: " FAIL " };

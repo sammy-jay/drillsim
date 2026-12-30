@@ -32,7 +32,17 @@ export async function usersCollection(): Promise<Collection<UserDoc>> {
   return (await getDb()).collection<UserDoc>("users");
 }
 
-export const isVerified = (doc: Pick<UserDoc, "emailVerifiedAt">) => Boolean(doc.emailVerifiedAt);
+/**
+ * EMAIL_VERIFICATION=off treats every account as confirmed, for running the site before email
+ * delivery works. Read at request time, so a restart is enough. Turn it back on before launch.
+ */
+export const emailVerificationRequired = () => (process.env.EMAIL_VERIFICATION ?? "").trim().toLowerCase() !== "off";
+
+/** Has the person actually opened a confirmation (or reset) link? Ignores EMAIL_VERIFICATION. */
+export const hasConfirmedEmail = (doc: Pick<UserDoc, "emailVerifiedAt">) => Boolean(doc.emailVerifiedAt);
+
+/** Counts as confirmed for the app's checks: confirmed, or verification is switched off. */
+export const isVerified = (doc: Pick<UserDoc, "emailVerifiedAt">) => !emailVerificationRequired() || hasConfirmedEmail(doc);
 
 export const isSuspended = (doc: Pick<UserDoc, "suspendedAt">) => Boolean(doc.suspendedAt);
 
