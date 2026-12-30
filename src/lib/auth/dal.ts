@@ -4,8 +4,11 @@ import { redirect } from "next/navigation";
 import { isDatabaseConfigured } from "@/lib/mongodb";
 import { readSession } from "./session";
 import { teamLicenceFor } from "@/lib/workspace/licence";
-import { findUserById, toSessionUser, type UserDoc } from "./users";
+import { findUserById, isSuspended, toSessionUser, usersCollection, type UserDoc } from "./users";
 import type { SessionUser } from "./types";
+
+/** How often "last seen" is written: enough for "active this week", without a write per request. */
+const SEEN_EVERY_MS = 10 * 60 * 1000;
 
 /*
  * Data Access Layer: the single place that turns the session cookie into a user.
@@ -18,7 +21,14 @@ export const getCurrentUserDoc = cache(async (): Promise<UserDoc | null> => {
   const session = await readSession();
   if (!session || !isDatabaseConfigured()) return null;
   const doc = await findUserById(session.sub);
-  if (!doc || doc.sessionVersion !== session.v) return null;
+  if (!doc || doc.sessionVersion !== session.v || isSuspended(doc)) return null;
+  const now = new Date();
+  if (!doc.lastSeenAt || now.getTime() - doc.lastSeenAt.getTime() > SEEN_EVERY_MS) {
+    doc.lastSeenAt = now;
+    void usersCollection()
+      .then((c) => c.updateOne({ _id: doc._id }, { $set: { lastSeenAt: now } }))
+      .catch(() => {});
+  }
   return doc;
 });
 

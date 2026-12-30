@@ -24,9 +24,22 @@ export type CertificateDoc = {
   completedAt: string;
   issuedAt: Date;
   updatedAt: Date;
+  /** Withdrawn by DrillSim staff: the check page says so, and it is not issued again. */
+  revokedAt?: Date | null;
+  revokedReason?: string | null;
 };
 
-export type CertificateView = { code: string; name: string; pathId: string; pathTitle: string; courses: string[]; completedAt: string; issuedAt: string };
+export type CertificateView = {
+  code: string;
+  name: string;
+  pathId: string;
+  pathTitle: string;
+  courses: string[];
+  completedAt: string;
+  issuedAt: string;
+  /** When it was withdrawn, or null. */
+  revokedAt: string | null;
+};
 
 // Crockford base32: no I, L, O or U, so IDs read aloud or retyped don't get mixed up.
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -55,6 +68,7 @@ const view = (d: CertificateDoc): CertificateView => ({
   courses: d.courses,
   completedAt: d.completedAt,
   issuedAt: d.issuedAt.toISOString(),
+  revokedAt: d.revokedAt ? d.revokedAt.toISOString() : null,
 });
 
 async function col() {

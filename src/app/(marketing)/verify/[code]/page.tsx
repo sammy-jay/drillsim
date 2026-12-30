@@ -34,6 +34,23 @@ async function Result({ params }: { params: PageProps<"/verify/[code]">["params"
       </div>
     );
   }
+  if (cert.revokedAt) {
+    return (
+      <div>
+        <div className="flex items-center gap-3">
+          <CircleX size={30} className="text-critical" />
+          <h1 className="text-[28px] font-semibold tracking-tight text-ink">Certificate withdrawn</h1>
+        </div>
+        <p className="mt-3 text-[15px] leading-relaxed text-ink-2">
+          DrillSim issued the certificate <span className="num font-medium text-ink">{cert.code}</span> for {cert.pathTitle}, and withdrew
+          it on {fmt(cert.revokedAt)}. It is no longer valid.
+        </p>
+        <div className="mt-8">
+          <VerifyLookup />
+        </div>
+      </div>
+    );
+  }
   return (
     <div>
       <div className="inline-flex items-center gap-2 rounded-full bg-good/10 px-3 py-1 text-[12.5px] font-semibold text-good-ink ring-1 ring-inset ring-good/30">

@@ -41,6 +41,9 @@ check("fail", set("CONTACT_EMAIL"), "CONTACT_EMAIL is set (contact form and lega
 check("warn", set("COMPANY_LEGAL_NAME"), "COMPANY_LEGAL_NAME is set (legal pages)");
 check("warn", set("COMPANY_ADDRESS"), "COMPANY_ADDRESS is set (legal pages)");
 check("warn", set("NEXT_PUBLIC_PLAUSIBLE_DOMAIN"), "Analytics is configured (NEXT_PUBLIC_PLAUSIBLE_DOMAIN), optional");
+const admins = (env.ADMIN_EMAILS ?? "").split(/[,\s]+/).filter(Boolean);
+check("warn", admins.length > 0, "ADMIN_EMAILS lists at least one admin (for the /admin dashboard)");
+check("fail", admins.every((a) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a)), "ADMIN_EMAILS holds only email addresses");
 check("fail", !set("DEV_COUNTRY"), "DEV_COUNTRY is not set (it overrides the billing country)");
 
 const icon = { ok: "  ok  ", warn: " warn ", fail: " FAIL " };

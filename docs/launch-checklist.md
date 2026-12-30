@@ -36,6 +36,7 @@ Email (sign-up confirmation, password reset, receipts of deletion, contact-form 
 | `PAYWALL_ENABLED` | Set it to `true` when Pro should be required. Until then, everything is free to everyone. |
 | `COMPANY_LEGAL_NAME`, `COMPANY_ADDRESS` | The registered company name and address. They are shown in the terms and privacy policy. |
 | `NEXT_PUBLIC_PLAUSIBLE_DOMAIN` | Optional. Your domain as added in Plausible, for privacy-friendly analytics with no cookie banner. |
+| `ADMIN_EMAILS` | Your own address (comma-separate several). These accounts can open the admin dashboard at `/admin` once the address is confirmed in the app. |
 | `DEV_COUNTRY` | Leave it unset in production. |
 
 Also:
@@ -78,7 +79,7 @@ Do this for each provider:
 ## 4. Team licences
 
 - Sell them by invoice (bank transfer or purchase order) at the prices in [src/lib/billing/plans.ts](../src/lib/billing/plans.ts). Those prices are suggestions: change them there, and the pricing page, the calculator, the contact page and the one-pager all follow.
-- Once the payment arrives, grant the licence with `npm run licence -- grant <workspace-id> <seats> <YYYY-MM-DD> [invoice reference]`. See the current ones with `npm run licence -- list`.
+- Once the payment arrives, grant the licence on the workspace's page in the admin dashboard (`/admin/workspaces`): seats, end date and the invoice reference. `npm run licence -- grant <workspace-id> <seats> <YYYY-MM-DD> [invoice reference]` does the same from a terminal, and `npm run licence -- list` shows the current ones.
 - Keep a record of each invoice, its seats and its end date. Put a reminder 30 days before each renewal.
 
 ## 5. Backups
@@ -93,7 +94,7 @@ Do this for each provider:
   - Check `https://yourdomain.com/api/health` every 1 to 5 minutes, with email or SMS alerts.
   - It returns 200 when the site and the database are up, and 503 when the database is not reachable.
 - **Errors**: server errors and errors from visitors' browsers are logged in the database. Repeats are counted on one entry.
-  - Read them with `npm run errors` for the last 7 days, or `npm run errors 30 --stack` for 30 days with stack traces.
+  - Read them on `/admin/errors`, or with `npm run errors` for the last 7 days (`npm run errors 30 --stack` for 30 days with stack traces).
   - Look at them daily for the first two weeks, then weekly.
 - **Analytics**: Plausible, if it is configured. Watch where visitors drop off between the landing page, registration, the first lesson and checkout.
 
@@ -110,7 +111,9 @@ npm audit --omit=dev
 
 ## 8. Support plan
 
-The support address is `CONTACT_EMAIL`. Contact-form messages are also saved in the `contactRequests` collection.
+The support address is `CONTACT_EMAIL`. Contact-form messages are also saved, and appear on `/admin/messages` where you mark them handled.
+
+Most requests below can be handled from the admin dashboard (`/admin`). Every change made there is recorded on `/admin/audit`.
 
 | | Target |
 |---|---|
@@ -124,16 +127,20 @@ The support address is `CONTACT_EMAIL`. Contact-form messages are also saved in 
 - **"I didn't get the confirmation or reset email."**
   1. Ask them to check spam.
   2. Look at the Resend logs for that address.
-  3. They can send the confirmation again from the banner in the app.
+  3. They can send the confirmation again from the banner in the app, or you can resend it (or mark the address confirmed) from their page in `/admin/users`.
+  4. For a reset, "Send password reset link" on their admin page. If email isn't working, it shows the link for you to pass on.
 - **"Please refund me."** Follow the refund policy, refund from the provider's dashboard, and reply with the date the refund was made.
 - **"Delete my account / my data."**
   - They can do it themselves on the Account page.
-  - If they can't log in, confirm that the request comes from the account's email address, then delete the account by hand.
+  - If they can't log in, confirm that the request comes from the account's email address, then delete it from their page in `/admin/users`.
   - Reply within 30 days at most.
 - **"My certificate shows the wrong name."** They change the name on the Account page, open Certificates again, and the certificate updates. Its ID stays the same.
 - **"Add seats / move a seat to a new starter."**
   - Seats go by the order people joined the workspace. Removing someone frees their seat.
-  - For extra seats, invoice the difference, then run `npm run licence -- grant` again with the new count.
+  - For extra seats, invoice the difference, then update the seat count on the workspace's admin page.
+- **"The workspace owner has left the company."** On the workspace's admin page, make another member the owner. The old owner stays on as an admin, and you can then remove them.
+- **Abuse, chargebacks or a shared login.** Suspend the account from its admin page, with a reason. It is signed out at once and can't sign in or reset its password until you restore it.
+- **Pilot or reviewer access.** Grant complimentary Pro with an end date from the person's admin page. It ends on its own.
 - **Content error reported.** Thank them, check it with the reviewer, fix it, and note it in the review sheet (`npm run content:review`).
 
 Keep a short log of each request (date, topic, time to first reply). It shows which help pages or product fixes are worth making.

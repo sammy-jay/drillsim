@@ -12,7 +12,7 @@ import { LEARN_KEY } from "@/lib/learn/state";
 import { Crumbs } from "./CourseView";
 import { Bar, PathIcon } from "./ui";
 
-type Issued = { code: string; name: string; pathId: string; completedAt: string };
+type Issued = { code: string; name: string; pathId: string; completedAt: string; revokedAt: string | null };
 type Server = { status: "loading" } | { status: "error"; message: string } | { status: "ok"; name: string; verifyBase: string; certs: Issued[] };
 
 /**
@@ -141,7 +141,12 @@ export function Certificates() {
                       Certificate ID
                     </div>
                   </div>
-                  {cert && server.status === "ok" && (
+                  {cert?.revokedAt && (
+                    <div className="mt-4 text-[12px] font-medium text-critical">
+                      This certificate has been withdrawn. Contact us if you think this is a mistake.
+                    </div>
+                  )}
+                  {cert && !cert.revokedAt && server.status === "ok" && (
                     <div className="mt-4 flex items-center justify-center gap-1.5 text-[11.5px] text-ink-3">
                       <BadgeCheck size={13} className="text-accent" />
                       Check this certificate at {server.verifyBase.replace(/^https?:\/\//, "")}/{cert.code}
@@ -158,7 +163,7 @@ export function Certificates() {
                 <Button
                   size="sm"
                   variant="secondary"
-                  disabled={!cert}
+                  disabled={!cert || Boolean(cert.revokedAt)}
                   onClick={() => {
                     setPrinting(p.id);
                     setTimeout(() => window.print(), 60);

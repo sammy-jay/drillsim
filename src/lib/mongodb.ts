@@ -40,6 +40,12 @@ async function ensureIndexes(db: Db) {
     db.collection("workspaceActivity").createIndex({ at: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 365 }),
     db.collection("workspaceResults").createIndex({ workspaceId: 1, at: -1 }),
     db.collection("workspaceResults").createIndex({ workspaceId: 1, userId: 1, at: -1 }),
+    // Admin dashboard: people sorted by sign-up and activity; the audit log, kept for two years.
+    db.collection("users").createIndex({ createdAt: -1 }),
+    db.collection("users").createIndex({ lastSeenAt: -1 }),
+    db.collection("workspaceResults").createIndex({ userId: 1, at: -1 }),
+    db.collection("adminAudit").createIndex({ at: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 730 }),
+    db.collection("adminAudit").createIndex({ targetId: 1, at: -1 }),
   ]);
 }
 

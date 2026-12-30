@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { Building2, CreditCard, LogOut } from "lucide-react";
+import { Building2, CreditCard, LogOut, ShieldCheck } from "lucide-react";
 import { logout } from "@/app/actions/auth";
-import { getCurrentUser } from "@/lib/auth/dal";
+import { getCurrentUser, getCurrentUserDoc } from "@/lib/auth/dal";
+import { isAdmin } from "@/lib/admin/auth";
 
 export function initialsOf(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -26,6 +27,8 @@ const iconLink =
 export async function AccountMenu() {
   const user = await getCurrentUser();
   if (!user) return <AccountMenuSkeleton />;
+  const doc = await getCurrentUserDoc();
+  const admin = doc ? isAdmin(doc) : false;
   return (
     <div className="flex items-center gap-1.5">
       <Link href="/account" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1 py-1.5 transition hover:bg-panel-2">
@@ -42,6 +45,11 @@ export async function AccountMenu() {
           <span className="block truncate text-[11.5px] text-ink-3">{user.email}</span>
         </span>
       </Link>
+      {admin && (
+        <Link href="/admin" className={iconLink} aria-label="Admin dashboard" title="Admin dashboard">
+          <ShieldCheck size={15} />
+        </Link>
+      )}
       <Link href="/workspace" className={iconLink} aria-label="Company workspaces" title="Company workspaces">
         <Building2 size={15} />
       </Link>

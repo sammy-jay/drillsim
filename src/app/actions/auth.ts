@@ -8,7 +8,7 @@ import { ForgotSchema, LoginSchema, ResetSchema, SignupSchema, safeNext, type Fo
 import { getDummyHash, hashPassword, verifyPassword } from "@/lib/auth/password";
 import { createSession, deleteSession } from "@/lib/auth/session";
 import { isSessionConfigured } from "@/lib/auth/token";
-import { findUserByEmail, isVerified, normalizeEmail, usersCollection } from "@/lib/auth/users";
+import { SUSPENDED, findUserByEmail, isSuspended, isVerified, normalizeEmail, usersCollection } from "@/lib/auth/users";
 import { consumeEmailToken, createEmailToken, deleteEmailTokens } from "@/lib/auth/emailTokens";
 import { sendVerification } from "@/lib/auth/verify";
 import { requireUserDoc } from "@/lib/auth/dal";
@@ -108,6 +108,8 @@ export async function login(_state: FormState, formData: FormData): Promise<Form
       return { message: "Incorrect email or password.", values };
     }
     await attempts.deleteOne({ _id: email });
+    // Only told after the right password, so it doesn't reveal which addresses have accounts.
+    if (isSuspended(user)) return { message: SUSPENDED, values };
     session = { id: user._id.toHexString(), version: user.sessionVersion };
   } catch {
     return { message: "We couldn't sign you in right now. Please try again.", values };
@@ -146,7 +148,7 @@ export async function requestPasswordReset(_state: FormState, formData: FormData
     ]);
     if (!limit.ok) return { message: tooMany(limit), values };
     const user = await findUserByEmail(email);
-    if (user) {
+    if (user && !isSuspended(user)) {
       const token = await createEmailToken(user._id, "reset");
       await sendEmail(resetPasswordEmail(user.email, user.name, `${await getBaseUrl()}/reset-password?token=${token}`));
     }
