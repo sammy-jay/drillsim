@@ -48,6 +48,32 @@ export type Aim = { kind: "equip" | "hazard"; id: string; dist: number };
 
 type Tween = { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; t: number; dur: number };
 
+/**
+ * Everything that belongs to one location: the ground or seabed and the geology under it, the
+ * rig, survey gear, production facility, traffic and the sea. A World shows one at a time and
+ * can keep the others built, so switching between them doesn't build or compile anything.
+ */
+type Site = {
+  env: Env;
+  root: THREE.Group;
+  earth: Earth;
+  rig: Rig;
+  seismic: Seismic;
+  facility: Facility;
+  traffic: Traffic;
+  water: Water | null;
+  options: Partial<Record<PlanId, THREE.Line>>;
+  /** The section textures are painted (until then the site must not draw). */
+  painted: boolean;
+  /** Its shaders, compiled ahead of showing it. */
+  compiled: Promise<void> | null;
+  /** When it was last shown, for dropping the least recent one. */
+  shownAt: number;
+};
+
+/** Let the page answer input and draw a frame between two pieces of heavy work. */
+const yieldToPage = () => new Promise<void>((r) => setTimeout(r, 0));
+
 /** The water normal map is the same for every scene: paint it once per page load. */
 let waterCanvas: HTMLCanvasElement | null = null;
 
@@ -138,6 +164,29 @@ function rainField() {
   return { lines, drops, n };
 }
 
+/** Textures used by the materials under `root` (including ones kept in material userData). */
+function texturesOf(root: THREE.Object3D) {
+  const out = new Set<THREE.Texture>();
+  const take = (v: unknown) => {
+    if (v instanceof THREE.Texture && v.image) out.add(v);
+  };
+  root.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    if (!m) return;
+    for (const x of Array.isArray(m) ? m : [m]) {
+      for (const v of Object.values(x)) take(v);
+      for (const v of Object.values(x.userData)) take(v);
+    }
+  });
+  // Biggest first: they take longest and are on show the most.
+  return [...out].sort((a, b) => size(b) - size(a));
+}
+
+function size(t: THREE.Texture) {
+  const i = t.image as { width?: number; height?: number } | undefined;
+  return (i?.width ?? 0) * (i?.height ?? 0);
+}
+
 function stars() {
   const n = 1800;
   const pos = new Float32Array(n * 3);
@@ -156,7 +205,11 @@ function stars() {
 }
 
 export class World {
-  readonly env: Env;
+  private currentEnv: Env;
+  /** The location on show. */
+  get env() {
+    return this.currentEnv;
+  }
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
   private labelRenderer: CSS2DRenderer;
@@ -165,34 +218,46 @@ export class World {
   private controls: OrbitControls;
   private sky: Sky;
   private skyScene = new THREE.Scene();
+  /** The sky the reflections are baked from: kept, so its shader is built once and ahead of time. */
+  private envSky: Sky | null = null;
   private pmrem: THREE.PMREMGenerator;
   private envRT: THREE.WebGLRenderTarget | null = null;
   private envNight = -1;
-  private lights: LightPool;
+  private lights!: LightPool;
   /** The sky changed enough that metal reflections need a new environment map. */
   private envDirty = true;
   /**
    * Getting ready to draw: the section textures paint a slice per frame and the shaders compile
    * in the background, so the page around the scene keeps responding. Nothing draws until both are done.
    */
-  private painted = false;
   private shaders: "cold" | "busy" | "ready" = "cold";
   private sun = new THREE.DirectionalLight("#fff4e0", 3);
   private hemi = new THREE.HemisphereLight("#cfe3ff", "#6b5a40", 1.1);
   private starField: THREE.Points;
   private water: Water | null = null;
-  private earth: Earth;
+  private earth!: Earth;
   private well!: WellVisual;
   private wellKey = "";
   private pads: WellVisual[] = [];
   private padKey = "";
   private options: Partial<Record<PlanId, THREE.Line>> = {};
+  private sites = new Map<Env, Site>();
+  private site: Site | null = null;
+  /** Site builds run one after another. */
+  private queue: Promise<unknown> = Promise.resolve();
+  /** Each site's build, so asking again for one already built (or on its way) costs nothing. */
+  private preparing = new Map<Env, Promise<boolean>>();
+  /** Someone is waiting on a site: compile flat out rather than leaving the GPU room for frames. */
+  private rush = 0;
+  private disposed = false;
+  /** The sky reflections exist: shaders compiled before then would all rebuild once they do. */
+  private envReady: Promise<void> = Promise.resolve();
   private sunDir = new THREE.Vector3(0, 1, 0);
-  private rig: Rig;
-  private seismic: Seismic;
+  private rig!: Rig;
+  private seismic!: Seismic;
   private waves = new Wavefronts();
-  private facility: Facility;
-  private traffic: Traffic;
+  private facility!: Facility;
+  private traffic!: Traffic;
   private resizeObs: ResizeObserver;
 
   private night = 0;
@@ -240,8 +305,12 @@ export class World {
   onWalkClick: ((aim: Aim | null) => void) | null = null;
   opts: WorldOptions = { xray: null, night: false, labels: true, weather: "clear", cinematic: false, preview: null, quality: "auto" };
 
-  constructor(container: HTMLElement, env: Env) {
-    this.env = env;
+  /**
+   * `defer` leaves the scene empty: `prepareEnv` then builds the site in pieces between frames
+   * and `showEnv` puts it on show, so the page stays responsive while it loads.
+   */
+  constructor(container: HTMLElement, env: Env, o: { defer?: boolean } = {}) {
+    this.currentEnv = env;
     this.container = container;
     const w = container.clientWidth || 800;
     const h = container.clientHeight || 600;
@@ -252,6 +321,9 @@ export class World {
     // finish and undoes background compiling: seconds of frozen page on integrated graphics.
     // Development keeps the check so shader mistakes still show.
     this.renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
+    // Asked (and remembered) now, while the GPU is idle: the first texture upload would ask
+    // mid-compile and wait behind every shader in the queue.
+    this.renderer.capabilities.getMaxAnisotropy();
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.62;
@@ -308,45 +380,22 @@ export class World {
     this.scene.add(this.sun, this.sun.target, this.hemi);
     this.scene.fog = new THREE.Fog("#b4c2cc", 4000, 18000);
 
-    // Earth, well, rig, survey gear and production facility.
-    this.earth = buildEarth(env);
-    this.scene.add(this.earth.group);
-    for (const pl of PLAN_LIST) {
-      const l = planLine(env, pl.id, pl.color);
-      l.visible = false;
-      this.options[pl.id] = l;
-      this.scene.add(l);
-    }
-    this.rig = env === "onshore" ? makeLandRig() : env === "shallow" ? makeJackup() : makeSemisub();
-    this.scene.add(this.rig.root, this.rig.world);
-    this.seismic = makeSeismic(env !== "onshore");
-    this.scene.add(this.seismic.group, this.waves.group);
-    this.facility = env === "onshore" ? makeEPF() : makeOffshoreFacility(env);
-    this.scene.add(this.facility.group);
-    this.traffic = makeTraffic(env !== "onshore");
-    this.scene.add(this.traffic.group);
-
-    if (env !== "onshore") {
-      this.water = new Water(oceanGeometry(), {
-        textureWidth: 512,
-        textureHeight: 512,
-        waterNormals: waterNormals(),
-        sunDirection: new THREE.Vector3(),
-        sunColor: 0xffffff,
-        waterColor: env === "deep" ? 0x062f45 : 0x0d4a58,
-        distortionScale: 2.8,
-        fog: true,
-      });
-      this.water.rotation.x = -Math.PI / 2;
-      this.water.material.uniforms.size.value = 1.5;
-      openWater(this.water.material);
-      this.scene.add(this.water);
-    }
-
-    this.scene.add(this.rain.lines);
+    this.scene.add(this.waves.group, this.rain.lines);
     this.lights = new LightPool(this.scene);
     this.lights.adopt(this.scene);
     this.post = new Post(this.renderer, this.scene, this.camera, w, h);
+    if (o.defer) {
+      // Nothing to draw yet: the effect passes compile while the site is built, and the sky
+      // is baked into reflections once its shader is ready (a later re-bake costs little).
+      void this.post.warmPasses();
+      this.envReady = Promise.all([this.post.prepare(this.sky), this.prepareBake()]).then(() => {
+        if (!this.disposed && this.envDirty) this.bakeEnv();
+      });
+    } else {
+      const site = this.buildSite(env);
+      this.sites.set(env, site);
+      this.show(site);
+    }
 
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(container);
@@ -357,9 +406,7 @@ export class World {
     this.bhaTag.userData = { equip: "bha", r: 6 };
     for (const t of this.shoeTags) t.userData = { equip: "casing", r: 4 };
     this.scene.add(this.bitTag, this.bhaTag, ...this.shoeTags, this.pickPoint, this.ring, this.extras);
-    this.scene.traverse((o) => {
-      if (o instanceof CSS2DObject && o.userData.range) this.lod.push(o);
-    });
+    this.findLabels();
     const el = this.renderer.domElement;
     const down = (e: PointerEvent) => {
       this.press = e.button === 0 && e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
@@ -383,6 +430,210 @@ export class World {
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointerup", up);
     };
+  }
+
+  /* ---------------------------- sites ---------------------------- */
+
+  /** Builds a site in pieces, yielding between them so a caller can let the page breathe. */
+  /** Builds a site a piece at a time, handing back each piece as it is added. */
+  private *siteParts(env: Env): Generator<THREE.Object3D[], Site, void> {
+    const root = new THREE.Group();
+    root.name = `site-${env}`;
+    const earth = buildEarth(env);
+    root.add(earth.group);
+    const options: Site["options"] = {};
+    for (const pl of PLAN_LIST) {
+      const l = planLine(env, pl.id, pl.color);
+      l.visible = false;
+      options[pl.id] = l;
+      root.add(l);
+    }
+    yield [earth.group, ...Object.values(options)];
+    const rig = env === "onshore" ? makeLandRig() : env === "shallow" ? makeJackup() : makeSemisub();
+    root.add(rig.root, rig.world);
+    yield [rig.root, rig.world];
+    const seismic = makeSeismic(env !== "onshore");
+    root.add(seismic.group);
+    yield [seismic.group];
+    const facility = env === "onshore" ? makeEPF() : makeOffshoreFacility(env);
+    root.add(facility.group);
+    yield [facility.group];
+    const traffic = makeTraffic(env !== "onshore");
+    root.add(traffic.group);
+    let water: Water | null = null;
+    if (env !== "onshore") {
+      water = new Water(oceanGeometry(), {
+        textureWidth: 512,
+        textureHeight: 512,
+        waterNormals: waterNormals(),
+        sunDirection: new THREE.Vector3(),
+        sunColor: 0xffffff,
+        waterColor: env === "deep" ? 0x062f45 : 0x0d4a58,
+        distortionScale: 2.8,
+        fog: true,
+      });
+      water.rotation.x = -Math.PI / 2;
+      water.material.uniforms.size.value = 1.5;
+      openWater(water.material);
+      root.add(water);
+    }
+    yield water ? [traffic.group, water] : [traffic.group];
+    // Lamps join the shared pool now, so the light count (and so every shader) never changes.
+    this.lights.adopt(root);
+    this.lights.park(root);
+    return { env, root, earth, rig, seismic, facility, traffic, water, options, painted: false, compiled: null, shownAt: 0 };
+  }
+
+  private buildSite(env: Env) {
+    const parts = this.siteParts(env);
+    for (;;) {
+      const r = parts.next();
+      if (r.done) return r.value;
+    }
+  }
+
+  /** Labels that fade in by camera distance, from what is in the scene now. */
+  private findLabels() {
+    this.lod = [];
+    this.scene.traverse((o) => {
+      if (o instanceof CSS2DObject && o.userData.range) this.lod.push(o);
+    });
+  }
+
+  /** Put a built site on show in place of the current one. */
+  private show(site: Site) {
+    const old = this.site;
+    if (old === site) return;
+    if (old) {
+      this.scene.remove(old.root);
+      // Labels of a site out of the scene would stay on the page.
+      old.root.traverse((o) => {
+        if (o instanceof CSS2DObject) o.element.remove();
+      });
+    }
+    this.scene.add(site.root);
+    site.shownAt = performance.now();
+    this.site = site;
+    this.currentEnv = site.env;
+    this.earth = site.earth;
+    this.rig = site.rig;
+    this.seismic = site.seismic;
+    this.facility = site.facility;
+    this.traffic = site.traffic;
+    this.water = site.water;
+    this.options = site.options;
+    if (old) {
+      // What belonged to the old location starts over.
+      this.well?.dispose();
+      this.wellKey = "";
+      for (const w of this.pads) w.dispose();
+      this.pads = [];
+      this.padKey = "";
+      this.walker?.dispose();
+      this.walker = null;
+      this.grid = null;
+      this.aimed = null;
+      this.sel = null;
+      this.tween = null;
+      this.follow = null;
+      this.lastViewN = -1;
+    }
+    this.applySky(this.night);
+    this.findLabels();
+    this.dropOldSites();
+  }
+
+  /** Keep at most three sites built (two on low quality, to spare memory); drop the least recent. */
+  private dropOldSites() {
+    const max = this.opts.quality === "low" ? 2 : 3;
+    const spare = [...this.sites.values()].filter((x) => x !== this.site).sort((a, b) => a.shownAt - b.shownAt);
+    while (this.sites.size > max && spare.length) {
+      const x = spare.shift()!;
+      this.sites.delete(x.env);
+      this.preparing.delete(x.env);
+      this.lights.release(x.root);
+      disposeTree(x.root);
+      x.water?.material.dispose();
+    }
+  }
+
+  /**
+   * Gets the site for `env` ready in the background while the current one keeps drawing: builds
+   * it a piece per task, waits for its textures and compiles its shaders. Resolves true once
+   * `showEnv(env)` can swap to it without stalling a frame. `urgent` is for a site someone is
+   * waiting to see: its shaders (and those of any build ahead of it) compile all at once.
+   */
+  prepareEnv(env: Env, urgent = false): Promise<boolean> {
+    let p = this.preparing.get(env);
+    if (!p) {
+      p = this.queue.then(() => this.buildSiteInSteps(env));
+      this.queue = p.catch(() => {});
+      this.preparing.set(env, p);
+      // A failed or abandoned build can be tried again.
+      void p.then((ok) => {
+        if (!ok && this.preparing.get(env) === p) this.preparing.delete(env);
+      }, () => this.preparing.delete(env));
+    }
+    if (!urgent) return p;
+    this.rush++;
+    const done = () => {
+      this.rush--;
+    };
+    p.then(done, done);
+    return p;
+  }
+
+  private async buildSiteInSteps(env: Env) {
+    if (this.disposed) return false;
+    let site = this.sites.get(env);
+    if (!site) {
+      // Each piece's shaders start compiling (on the GPU's own threads) while the next is built:
+      // all at once when someone is waiting, else one piece after another. They wait for the sky
+      // reflections, which change every shader.
+      let chain = this.envReady;
+      const all: Promise<void>[] = [];
+      const hurry = () => this.rush > 0;
+      const parts = this.siteParts(env);
+      for (;;) {
+        const r = parts.next();
+        if (r.done) {
+          site = r.value;
+          break;
+        }
+        const piece = r.value;
+        const p = (hurry() ? this.envReady : chain).then(() => this.post.prepare(piece, hurry));
+        chain = p;
+        all.push(p);
+        await yieldToPage();
+        if (this.disposed) return false;
+      }
+      site.compiled = Promise.all(all).then(() => {});
+      this.sites.set(env, site);
+    }
+    // Shaders don't depend on the pixels: they compile while the rock paints and textures upload.
+    const root = site.root;
+    const compiled = (site.compiled ??= this.envReady.then(() => this.post.prepare(root, () => this.rush > 0)));
+    while (!site.painted) {
+      site.painted = site.earth.paint(performance.now() + 12);
+      if (!site.painted) await yieldToPage();
+      if (this.disposed) return false;
+    }
+    // Upload the big textures one per task now, rather than all in the first frame that draws them.
+    for (const t of texturesOf(site.root)) {
+      this.renderer.initTexture(t);
+      await yieldToPage();
+      if (this.disposed) return false;
+    }
+    await compiled;
+    return !this.disposed;
+  }
+
+  /** Swap to a site `prepareEnv` has made ready. Returns false if it isn't. */
+  showEnv(env: Env) {
+    const site = this.sites.get(env);
+    if (!site || !site.painted) return false;
+    this.show(site);
+    return true;
   }
 
   /* ---------------------------- equipment picking ---------------------------- */
@@ -670,7 +921,7 @@ export class World {
 
   /** True once the scene has everything it needs to draw (until then frames only advance the state). */
   get ready() {
-    return this.painted && this.shaders === "ready";
+    return Boolean(this.site?.painted) && this.shaders === "ready";
   }
 
   /** Lightning strikes so far (the audio plays thunder for each new one). */
@@ -718,6 +969,14 @@ export class World {
     this.post.render(dt, { bloom: this.level > 0, ao: this.level === 2 && this.camera.position.y > seabedY(this.env) - 400, dist: this.camera.position.distanceTo(this.controls.target), night: this.night });
   }
 
+  /** Drop one level of automatic quality now, rather than after seconds of slow frames. */
+  stepDown() {
+    if (this.opts.quality !== "auto" || this.autoLevel === 0) return false;
+    this.autoLevel--;
+    this.slow = 0;
+    return true;
+  }
+
   /** Pick the rendering quality, stepping down when the machine cannot keep up. */
   private setQuality(realDt: number) {
     if (this.opts.quality === "auto" && document.visibilityState === "visible") {
@@ -757,23 +1016,63 @@ export class World {
   }
 
   /** Bakes the sky into the environment map for the current time of day. */
+  private bakeSky() {
+    if (!this.envSky) {
+      const s = new Sky();
+      s.scale.setScalar(1000);
+      s.material.uniforms.turbidity.value = 3.2;
+      s.material.uniforms.rayleigh.value = 1.1;
+      this.skyScene.add(s);
+      this.envSky = s;
+    }
+    return this.envSky;
+  }
+
+  /**
+   * Builds the shaders the reflection bake draws with (its sky, and the generator's filters)
+   * without blocking, so the bake itself doesn't stall the page while they link. The generator
+   * only makes its filter materials part way through a bake, so a dry run on an empty scene,
+   * with its drawing switched off, makes them first.
+   */
+  private async prepareBake() {
+    const g = this.pmrem as unknown as {
+      _renderCube: (...a: unknown[]) => void;
+      _ggxMaterial: THREE.ShaderMaterial | null;
+      _integrationMaterial: THREE.ShaderMaterial | null;
+      _boxMesh: THREE.Mesh;
+      _sourceTarget: THREE.WebGLRenderTarget | null;
+    };
+    const sky = this.bakeSky();
+    try {
+      if (!g._ggxMaterial && typeof g._renderCube === "function") {
+        const draw = g._renderCube;
+        g._renderCube = () => {};
+        try {
+          this.pmrem.fromScene(new THREE.Scene()).dispose();
+        } finally {
+          g._renderCube = draw;
+        }
+      }
+      const filters = [g._ggxMaterial, g._integrationMaterial].filter((m): m is THREE.ShaderMaterial => Boolean(m));
+      const box = g._boxMesh?.geometry;
+      const target = g._sourceTarget;
+      if (!box || !target) return this.post.compileAlone([sky], null);
+      await this.post.compileAlone([sky, ...filters.map((m) => new THREE.Mesh(box, m))], target);
+    } catch {
+      // A three.js without these internals: the bake just compiles them itself.
+    }
+  }
+
   private bakeEnv() {
     this.envDirty = false;
     const night = this.night;
     this.envNight = night;
-    this.skyScene.clear();
-    const s = new Sky();
-    s.scale.setScalar(1000);
+    const s = this.bakeSky();
     s.material.uniforms.sunPosition.value.copy(this.sky.material.uniforms.sunPosition.value);
-    s.material.uniforms.turbidity.value = 3.2;
-    s.material.uniforms.rayleigh.value = 1.1;
-    this.skyScene.add(s);
     this.envRT?.dispose();
     this.envRT = this.pmrem.fromScene(this.skyScene);
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = THREE.MathUtils.lerp(0.1, 0.05, night);
-    s.geometry.dispose();
-    s.material.dispose();
   }
 
   /* ---------------------------- camera ---------------------------- */
@@ -898,6 +1197,8 @@ export class World {
   }
 
   update(s: FieldState, realDt: number) {
+    // A deferred world draws nothing until its first site is on show.
+    if (!this.site) return;
     const t0 = performance.now();
     const dt = Math.max(0, Math.min(realDt, 0.1));
     this.t += dt;
@@ -1279,7 +1580,8 @@ export class World {
     this.scene.updateMatrixWorld();
     this.lights.update(this.controls.target);
     // Paint in big slices: until the scene draws, nothing else on the page waits on these frames.
-    if (!this.painted) this.painted = this.earth.paint(performance.now() + 45);
+    const site = this.site!;
+    if (!site.painted) site.painted = site.earth.paint(performance.now() + 45);
     if (this.shaders === "cold") {
       this.shaders = "busy";
       void this.post.warm().then(() => {
@@ -1319,6 +1621,12 @@ export class World {
   }
 
   dispose() {
+    this.disposed = true;
+    for (const x of this.sites.values()) {
+      if (x === this.site) continue;
+      disposeTree(x.root);
+      x.water?.material.dispose();
+    }
     this.walker?.dispose();
     this.unlisten();
     this.resizeObs.disconnect();
@@ -1326,6 +1634,8 @@ export class World {
     disposeTree(this.scene);
     this.water?.material.dispose();
     this.envRT?.dispose();
+    this.envSky?.geometry.dispose();
+    this.envSky?.material.dispose();
     this.pmrem.dispose();
     this.post.dispose();
     this.renderer.dispose();

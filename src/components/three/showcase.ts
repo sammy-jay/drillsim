@@ -20,6 +20,8 @@ import {
 
 export type ShowcaseOptions = {
   env: Env;
+  /** A switch of location has finished and the new one is on show. */
+  onShown?: (env: Env) => void;
   plan?: PlanId;
   /** 0 = noon .. 1 = night. */
   night: number;
@@ -91,9 +93,20 @@ function loopPath(t: number) {
   return 0;
 }
 
+const planFor = (env: Env, plan?: PlanId) => plan ?? (env === "onshore" ? "flank" : "vertical");
+
 export class Showcase {
   readonly world: World;
   private s: FieldState;
+  private plan?: PlanId;
+  /** The location asked for last; switches that finish after a newer request are not shown. */
+  private wanted: Env;
+  private shown = false;
+  private disposed = false;
+  /** Switches someone is waiting on, and background builds, in progress. */
+  private switching = 0;
+  private prefetching = 0;
+  private onShown?: (env: Env) => void;
   private t = 0;
   private loopT = 0;
   private path = 0;
@@ -104,8 +117,12 @@ export class Showcase {
   private shot = { pos: new THREE.Vector3(), target: new THREE.Vector3() };
 
   constructor(container: HTMLElement, o: ShowcaseOptions) {
-    this.s = drillingState(o.env, o.plan ?? (o.env === "onshore" ? "flank" : "vertical"));
-    this.world = new World(container, o.env);
+    this.plan = o.plan;
+    this.wanted = o.env;
+    this.onShown = o.onShown;
+    this.s = drillingState(o.env, planFor(o.env, o.plan));
+    // The site is built a piece at a time between frames, so the page stays responsive.
+    this.world = new World(container, o.env, { defer: true });
     this.world.opts = {
       xray: false,
       night: o.night > 0.5,
@@ -121,11 +138,68 @@ export class Showcase {
     const d = this.s.drill;
     this.top = sectionEnd(d, 0) + 150;
     this.bottom = sectionEnd(d, 1) - 250;
+    void this.switchTo(o.env);
   }
+
+  /**
+   * Show another location. One seen before (or built in the background) swaps in at once;
+   * otherwise the current one holds its last frame while the new one is built, so the GPU
+   * can give the new one all its time.
+   */
+  setEnv(env: Env) {
+    if (env === this.wanted) return;
+    this.wanted = env;
+    void this.switchTo(env);
+  }
+
+  /** Drop one rendering quality level; false when already at the lowest (or quality is fixed). */
+  stepDown() {
+    return this.world.stepDown();
+  }
+
+  /** Build other locations in the background, so switching to them later is instant. */
+  prefetch(envs: Env[]) {
+    this.prefetching++;
+    return Promise.all(envs.map((env) => this.world.prepareEnv(env))).finally(() => {
+      this.prefetching--;
+    });
+  }
+
+  /** Holding its last frame for a switch: frames now say nothing about drawing speed. */
+  get holding() {
+    return this.switching > 0;
+  }
+
+  /** Building other locations in the background, which slows frames down a little. */
+  get prefetchingNow() {
+    return this.prefetching > 0;
+  }
+
+  private async switchTo(env: Env) {
+    this.switching++;
+    let ok: boolean;
+    try {
+      ok = await this.world.prepareEnv(env, true);
+    } finally {
+      this.switching--;
+    }
+    if (!ok || this.disposed || this.wanted !== env) return;
+    const s = drillingState(env, planFor(env, this.plan));
+    if (!this.world.showEnv(env)) return;
+    this.s = s;
+    this.top = sectionEnd(s.drill, 0) + 150;
+    this.bottom = sectionEnd(s.drill, 1) - 250;
+    // The camera jumps to the new rig rather than gliding across from the old one.
+    this.snapNext = true;
+    this.shown = true;
+    this.onShown?.(env);
+  }
+
+  private snapNext = false;
 
   /** True once the scene draws: until then the page keeps showing its poster. */
   get ready() {
-    return this.world.ready;
+    return this.shown && this.world.ready;
   }
 
   /** Cut the loop back to its opening shot on the rig (for a still frame). */
@@ -155,6 +229,7 @@ export class Showcase {
   }
 
   update(dt: number, input: ShowcaseInput) {
+    if (!this.shown || this.switching) return;
     const step = Math.max(0, Math.min(dt, 0.1));
     this.t += input.still ? 0 : step;
     this.s.clock += step;
@@ -170,7 +245,9 @@ export class Showcase {
       this.loopT += input.still ? 0 : step;
       want = loopPath(this.loopT);
     }
-    this.path = input.snap ? want : this.path + (want - this.path) * Math.min(1, step * 3.2);
+    const snap = input.snap || this.snapNext;
+    this.snapNext = false;
+    this.path = snap ? want : this.path + (want - this.path) * Math.min(1, step * 3.2);
     this.px += (input.px - this.px) * Math.min(1, step * 2.5);
     this.py += (input.py - this.py) * Math.min(1, step * 2.5);
 
@@ -201,6 +278,7 @@ export class Showcase {
   }
 
   dispose() {
+    this.disposed = true;
     this.world.dispose();
   }
 }

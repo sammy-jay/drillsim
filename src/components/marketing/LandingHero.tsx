@@ -12,6 +12,7 @@ const RIGS: { env: Env; label: string }[] = [
   { env: "shallow", label: "Jack-up" },
   { env: "deep", label: "Semi-sub" },
 ];
+const ALL_ENVS = RIGS.map((r) => r.env);
 
 /** Opacity of a chapter shown between a..b (fading in) and c..d (fading out). */
 function windowOf(p: number, a: number, b: number, c: number, d: number) {
@@ -33,6 +34,10 @@ export function LandingHero() {
   const cue = useRef<HTMLDivElement>(null);
   const tel = useRef<Record<string, HTMLSpanElement | null>>({});
   const [env, setEnv] = useState<Env>("onshore");
+  // The rig on screen: it lags `env` while a newly picked one is getting ready.
+  const [shown, setShown] = useState<Env>("onshore");
+  // The pointer or keyboard reached the rig picker: build the other rigs now, not later.
+  const [eager, setEager] = useState(false);
 
   useEffect(() => {
     let raf = 0;
@@ -88,7 +93,16 @@ export function LandingHero() {
   return (
     <section ref={track} className="relative -mt-16 h-[260svh]" aria-label="DrillSim">
       <div className="sticky top-0 h-svh overflow-hidden">
-        <RigScene key={env} env={env} path={path} onTelemetry={onTelemetry} night={{ dark: 0.58, light: 0.1 }} className="absolute inset-0" />
+        <RigScene
+          env={env}
+          prefetch={ALL_ENVS}
+          prefetchNow={eager}
+          onEnvShown={setShown}
+          path={path}
+          onTelemetry={onTelemetry}
+          night={{ dark: 0.58, light: 0.1 }}
+          className="absolute inset-0"
+        />
 
         {/* Legibility: a wash behind the copy, and a fade into the page below. */}
         <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,color-mix(in_oklab,var(--canvas)_88%,transparent)_0%,color-mix(in_oklab,var(--canvas)_55%,transparent)_34%,transparent_62%)] max-md:bg-[linear-gradient(180deg,color-mix(in_oklab,var(--canvas)_75%,transparent)_0%,color-mix(in_oklab,var(--canvas)_35%,transparent)_55%,color-mix(in_oklab,var(--canvas)_80%,transparent)_100%)]" />
@@ -183,21 +197,32 @@ export function LandingHero() {
 
           {/* Rig picker */}
           <div className="absolute bottom-6 right-4 flex items-center gap-1 sm:right-8">
-            <div className="glass flex rounded-xl p-1" role="group" aria-label="Rig type">
-              {RIGS.map((r) => (
-                <button
-                  key={r.env}
-                  type="button"
-                  aria-pressed={env === r.env}
-                  onClick={() => setEnv(r.env)}
-                  className={cn(
-                    "rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition",
-                    env === r.env ? "bg-accent text-accent-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]" : "text-ink-2 hover:text-ink",
-                  )}
-                >
-                  {r.label}
-                </button>
-              ))}
+            <div
+              className="glass flex rounded-xl p-1"
+              role="group"
+              aria-label="Rig type"
+              onPointerEnter={() => setEager(true)}
+              onFocus={() => setEager(true)}
+            >
+              {RIGS.map((r) => {
+                const loading = env === r.env && shown !== r.env;
+                return (
+                  <button
+                    key={r.env}
+                    type="button"
+                    aria-pressed={env === r.env}
+                    aria-busy={loading || undefined}
+                    onClick={() => setEnv(r.env)}
+                    className={cn(
+                      "relative rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition",
+                      env === r.env ? "bg-accent text-accent-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]" : "text-ink-2 hover:text-ink",
+                    )}
+                  >
+                    {r.label}
+                    {loading && <span aria-hidden className="absolute inset-x-2 bottom-0.5 h-0.5 animate-pulse rounded-full bg-accent-ink/70" />}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

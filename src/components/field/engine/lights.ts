@@ -15,6 +15,8 @@ export class LightPool {
   private sources: Source[] = [];
   private pool: THREE.PointLight[] = [];
   private p = new THREE.Vector3();
+  /** Parts of the scene taken out for now (another rig site): their lamps wait for them to come back. */
+  private parked = new Set<THREE.Object3D>();
 
   constructor(private scene: THREE.Scene) {
     for (let i = 0; i < POOL; i++) {
@@ -39,6 +41,14 @@ export class LightPool {
     }
   }
 
+  /** Keep the lamps under `root` while it is out of the scene; `release` forgets them for good. */
+  park(root: THREE.Object3D) {
+    this.parked.add(root);
+  }
+  release(root: THREE.Object3D) {
+    this.parked.delete(root);
+  }
+
   /** World matrices must be up to date. */
   update(focus: THREE.Vector3) {
     const lit: { s: Source; w: number; x: number; y: number; z: number }[] = [];
@@ -49,7 +59,7 @@ export class LightPool {
         top = top.parent;
         if (!top.visible) shown = false;
       }
-      if (top !== this.scene) return false;
+      if (top !== this.scene) return this.parked.has(top);
       if (shown) {
         s.anchor.getWorldPosition(this.p);
         const d = this.p.distanceTo(focus) + 10;

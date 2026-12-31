@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Env } from "@/lib/field/model";
 import { cn } from "@/components/ui/Panel";
+import { warmPainters } from "@/components/field/engine/paint-pool";
 
 export type Telemetry = { depth: number; rpm: number; wob: number; flow: number; mw: number };
 
@@ -37,7 +38,8 @@ function rememberSlow() {
  * A live 3D rig drilling ahead, used as a backdrop on the landing, dashboard and sign-in pages.
  * three.js and the scene load after the page has painted, only while the view is near the
  * screen, and the loop pauses whenever it is off screen or the tab is hidden. Until the first
- * frame is ready (or when WebGL is missing) the `poster` shows instead.
+ * frame is ready (or when WebGL is missing) the `poster` shows instead. Changing `env` swaps the
+ * location in place: the current rig keeps drawing until the new one is ready to draw.
  */
 export function RigScene({
   env,
@@ -47,8 +49,17 @@ export function RigScene({
   poster,
   className,
   quality = "auto",
+  prefetch,
+  prefetchNow = false,
+  onEnvShown,
 }: {
   env: Env;
+  /** Other locations to build in the background once this one runs smoothly, for instant switching. */
+  prefetch?: Env[];
+  /** Start building `prefetch` as soon as the scene is up, e.g. once the pointer reaches the location picker. */
+  prefetchNow?: boolean;
+  /** Called when a change of `env` has finished and the new location is on show. */
+  onEnvShown?: (env: Env) => void;
   /** Time of day per theme, 0 = noon .. 1 = night. */
   night?: { dark: number; light: number };
   /** Fly-through position read every frame (0 = rig .. 1 = bit). Leave out to play the loop. */
@@ -62,10 +73,24 @@ export function RigScene({
   const [ready, setReady] = useState(false);
   const nightRef = useRef(night);
   const telemetryRef = useRef(onTelemetry);
+  const envRef = useRef(env);
+  const shownRef = useRef(onEnvShown);
+  const prefetchRef = useRef(prefetch);
+  const prefetchNowRef = useRef(prefetchNow);
+  const sceneRef = useRef<import("./showcase").Showcase | null>(null);
   useEffect(() => {
     nightRef.current = night;
     telemetryRef.current = onTelemetry;
+    shownRef.current = onEnvShown;
+    prefetchRef.current = prefetch;
+    prefetchNowRef.current = prefetchNow;
   });
+
+  // A new location is switched in place, not by building a whole new scene.
+  useEffect(() => {
+    envRef.current = env;
+    sceneRef.current?.setEnv(env);
+  }, [env]);
 
   useEffect(() => {
     const el = host.current;
@@ -90,10 +115,11 @@ export function RigScene({
     };
     window.addEventListener("pointermove", onPointer, { passive: true });
 
-    // A machine that can't keep the scene moving gets a still frame instead, so the page around
-    // it stays smooth: after the scene is ready, ~4 s of frames are timed, and below 20 fps the
-    // loop stops drawing. Theme changes and resizes still redraw it, and a scroll-driven scene
-    // redraws once when the scrolling stops, at the matching shot.
+    // After the scene is ready its frames are timed for 1.5 s at a time: below 28 fps it drops a
+    // quality level (contact shadows first, then resolution) and is timed again. A machine still
+    // under 20 fps at the lowest level gets a still frame instead, so the page around it stays
+    // smooth (but never on frames slowed by building the other locations in the background). Theme changes and resizes still redraw it, and a scroll-driven scene redraws once
+    // when the scrolling stops, at the matching shot.
     let still = false;
     let shownPath = -1;
     let settleAt = 0;
@@ -101,6 +127,9 @@ export function RigScene({
     let redrawUntil = 0;
     let probeT = 0;
     let probeN = 0;
+    let probed = false;
+    let probeBusy = false;
+    let prefetched = false;
     // Resizing clears the canvas: draw it again.
     const resizeObs = new ResizeObserver(() => {
       redrawOnce = true;
@@ -142,15 +171,43 @@ export function RigScene({
       scene.update(dt, { path: path ? path.current : null, px: pointer.x, py: pointer.y, still: reduced || still, snap: still });
       if (scene.ready && ++frames === 3) setReady(true);
       // Slow frames count too (a machine at 1 fps must trip this); only gaps like a hidden tab are skipped.
-      if (frames > 3 && !still && dt < 3 && probeT < 4) {
+      // Held frames (while a picked location builds) don't count.
+      if (frames > 3 && !still && !scene.holding && dt < 3 && !probed) {
         probeT += dt;
         probeN++;
-        if (probeT >= 4 && probeN / probeT < 20) {
-          // Settle on the opening shot of the rig: a moment of frames lets the x-ray fade out.
-          still = true;
-          scene.hold();
-          redrawUntil = now + 1500;
-          rememberSlow();
+        if (scene.prefetchingNow) probeBusy = true;
+        if (probeT >= 1.5) {
+          const fps = probeN / probeT;
+          const busy = probeBusy;
+          probeT = 0;
+          probeN = 0;
+          probeBusy = false;
+          if (fps < 28 && scene.stepDown()) {
+            // Timed again at the new level.
+          } else if (fps >= 28 || !busy) {
+            probed = true;
+            if (fps < 20) {
+              // Settle on the opening shot of the rig: a moment of frames lets the x-ray fade out.
+              still = true;
+              scene.hold();
+              redrawUntil = now + 1500;
+              rememberSlow();
+            }
+          }
+        }
+      }
+      // Soon after the scene is up (at once if the visitor heads for the picker), build the other
+      // locations in the background, so picking one swaps it in at once.
+      const eager = prefetchNowRef.current;
+      if (!prefetched && !still && !small && frames > 3) {
+        prefetched = true;
+        const more = prefetchRef.current?.filter((e) => e !== envRef.current);
+        if (more?.length) {
+          const go = () => void scene?.prefetch(more);
+          // A second of smooth frames first, for the first impression.
+          const idle = () => (window.requestIdleCallback ? window.requestIdleCallback(go, { timeout: 2000 }) : go());
+          if (eager) go();
+          else setTimeout(idle, 1000);
         }
       }
       sinceTel += dt;
@@ -167,12 +224,25 @@ export function RigScene({
       // Low-end or data-saving devices, and ones that were too slow before, keep the poster.
       if (skipLiveScene()) return;
       try {
+        // The rock is painted in workers: start them now, so they're up to speed by the time
+        // the scene code has loaded and asks for it.
+        warmPainters();
         const { Showcase } = await import("./showcase");
         // Building the scene is heavy: let the page finish hydrating and answer input first.
         await new Promise<void>((r) => (window.requestIdleCallback ? window.requestIdleCallback(() => r(), { timeout: 1500 }) : setTimeout(r, 200)));
         if (disposed) return;
         const t0 = performance.now();
-        scene = new Showcase(el, { env, night: themeNight(), quality: small ? "low" : quality });
+        scene = new Showcase(el, {
+          env: envRef.current,
+          night: themeNight(),
+          quality: small ? "low" : quality,
+          onShown: (shown) => {
+            // A held still frame needs drawing again to show the new rig.
+            redrawUntil = performance.now() + 1500;
+            shownRef.current?.(shown);
+          },
+        });
+        sceneRef.current = scene;
         last = performance.now();
         // Building the scene froze the page for a while: this machine gets one frame, not a loop.
         if (last - t0 > 1500) {
@@ -203,8 +273,9 @@ export function RigScene({
       themeObs.disconnect();
       window.removeEventListener("pointermove", onPointer);
       scene?.dispose();
+      sceneRef.current = null;
     };
-  }, [env, path, quality]);
+  }, [path, quality]);
 
   return (
     <div className={cn("overflow-hidden", className ?? "relative")} aria-hidden>
